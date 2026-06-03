@@ -1,17 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { supabase, SONGS_TABLE, isSupabaseConfigured, rowToSong, songToRow } from '../supabase';
-import { ticksPerMeasure, durationTicks, tickToX } from '../lib/music';
+import { DURATIONS, ticksPerMeasure, durationTicks, tickToX, pitchLabelFr } from '../lib/music';
 import Toolbar from './Toolbar';
 import StaffCanvas from './StaffCanvas';
-import NotesPalette, { ToolIcon, toolKey } from './NotesPalette';
+import NotesPalette, { DURATION_TOOLS, REST_TOOLS, toolKey } from './NotesPalette';
 import ExportModal from './ExportModal';
 import PlaybackEngine from './PlaybackEngine';
-
-// ===========================================================================
-// Editor — orchestre l'ensemble : chargement/sauvegarde Supabase, état du
-// morceau, glisser-déposer depuis la palette, lecture audio et export.
-// ===========================================================================
 
 function emptySong(id) {
   return {
@@ -23,22 +18,15 @@ function emptySong(id) {
   };
 }
 
-// Garantit une structure cohérente (indices, tableaux, identifiants de notes).
 function normalize(id, data) {
-  const measures = (data.measures && data.measures.length ? data.measures : [{ index: 0, treble: [], bass: [] }]).map(
+  const measures = (data.measures?.length ? data.measures : [{ index: 0, treble: [], bass: [] }]).map(
     (m, i) => ({
       index: typeof m.index === 'number' ? m.index : i,
       treble: (m.treble || []).map(normalizeNote),
       bass: (m.bass || []).map(normalizeNote),
     }),
   );
-  return {
-    id,
-    name: data.name ?? 'Sans titre',
-    bpm: data.bpm ?? 120,
-    timeSignature: data.timeSignature ?? '4/4',
-    measures,
-  };
+  return { id, name: data.name ?? 'Sans titre', bpm: data.bpm ?? 120, timeSignature: data.timeSignature ?? '4/4', measures };
 }
 
 function normalizeNote(n) {
@@ -52,6 +40,9 @@ function normalizeNote(n) {
   };
 }
 
+// Map touche → durée
+const KEY_DURATION = { '1': '1n', '2': '2n', '3': '4n', '4': '8n', '5': '16n', '6': '32n' };
+
 export default function Editor() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -62,8 +53,8 @@ export default function Editor() {
 
   const [selectedTool, setSelectedTool] = useState(null);
   const [accidental, setAccidental] = useState(null);
-  const [hand, setHand] = useState('right');
   const [selectedNoteId, setSelectedNoteId] = useState(null);
+  const [hoverPitch, setHoverPitch] = useState(null);
 
   const [cursorTick, setCursorTick] = useState(null);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -82,19 +73,14 @@ export default function Editor() {
   const dirtyRef = useRef(false);
   const playStartRef = useRef(0);
 
-  useEffect(() => {
-    songRef.current = song;
-  }, [song]);
+  useEffect(() => { songRef.current = song; }, [song]);
 
-  // --- Moteur audio ---------------------------------------------------------
   useEffect(() => {
     engineRef.current = new PlaybackEngine();
-    return () => {
-      engineRef.current?.dispose();
-    };
+    return () => engineRef.current?.dispose();
   }, []);
 
-  // --- Chargement Supabase --------------------------------------------------
+  // Chargement Supabase
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
@@ -108,11 +94,7 @@ export default function Editor() {
         return;
       }
       try {
-        const { data, error } = await supabase
-          .from(SONGS_TABLE)
-          .select('*')
-          .eq('id', id)
-          .maybeSingle();
+        const { data, error } = await supabase.from(SONGS_TABLE).select('*').eq('id', id).maybeSingle();
         if (cancelled) return;
         if (error) throw error;
         setSong(data ? normalize(id, rowToSong(data)) : emptySong(id));
@@ -125,63 +107,46 @@ export default function Editor() {
       }
     }
     load();
-    return () => {
-      cancelled = true;
-    };
+    return () => { cancelled = true; };
   }, [id]);
 
-  // --- Mutations de l'état --------------------------------------------------
-  const markDirty = useCallback(() => {
-    dirtyRef.current = true;
-    setDirty(true);
-  }, []);
+  const markDirty = useCallback(() => { dirtyRef.current = true; setDirty(true); }, []);
 
-  const updateSong = useCallback(
-    (updater) => {
-      setSong((prev) => (prev ? updater(prev) : prev));
-      markDirty();
-    },
-    [markDirty],
-  );
+  const updateSong = useCallback((updater) => {
+    setSong((prev) => (prev ? updater(prev) : prev));
+    markDirty();
+  }, [markDirty]);
 
-  const addNote = useCallback(
-    (placement, tool) => {
-      const note = {
-        id: crypto.randomUUID(),
-        duration: tool.duration,
-        slot: placement.slot,
-        rest: tool.type === 'rest',
-        pitch: tool.type === 'rest' ? null : placement.pitch,
-        accidental: tool.type === 'rest' ? null : accidental,
-      };
-      updateSong((s) => ({
-        ...s,
-        measures: s.measures.map((m) =>
-          m.index === placement.measureIndex
-            ? { ...m, [placement.clef]: [...m[placement.clef], note] }
-            : m,
-        ),
-      }));
-      setSelectedNoteId(note.id);
-    },
-    [accidental, updateSong],
-  );
+  const addNote = useCallback((placement, tool) => {
+    const note = {
+      id: crypto.randomUUID(),
+      duration: tool.duration,
+      slot: placement.slot,
+      rest: tool.type === 'rest',
+      pitch: tool.type === 'rest' ? null : placement.pitch,
+      accidental: tool.type === 'rest' ? null : accidental,
+    };
+    updateSong((s) => ({
+      ...s,
+      measures: s.measures.map((m) =>
+        m.index === placement.measureIndex ? { ...m, [placement.clef]: [...m[placement.clef], note] } : m,
+      ),
+    }));
+    setSelectedNoteId(note.id);
+  }, [accidental, updateSong]);
 
-  const removeNote = useCallback(
-    (noteId) => {
-      if (!noteId) return;
-      updateSong((s) => ({
-        ...s,
-        measures: s.measures.map((m) => ({
-          ...m,
-          treble: m.treble.filter((n) => n.id !== noteId),
-          bass: m.bass.filter((n) => n.id !== noteId),
-        })),
-      }));
-      setSelectedNoteId(null);
-    },
-    [updateSong],
-  );
+  const removeNote = useCallback((noteId) => {
+    if (!noteId) return;
+    updateSong((s) => ({
+      ...s,
+      measures: s.measures.map((m) => ({
+        ...m,
+        treble: m.treble.filter((n) => n.id !== noteId),
+        bass: m.bass.filter((n) => n.id !== noteId),
+      })),
+    }));
+    setSelectedNoteId(null);
+  }, [updateSong]);
 
   const addMeasure = useCallback(() => {
     updateSong((s) => ({
@@ -190,47 +155,26 @@ export default function Editor() {
     }));
   }, [updateSong]);
 
-  const changeTimeSignature = useCallback(
-    (newTs) => {
-      const s = songRef.current;
-      if (!s || newTs === s.timeSignature) return;
-      const hasNotes = s.measures.some((m) => m.treble.length || m.bass.length);
-      if (hasNotes) {
-        const ok = window.confirm(
-          'Changer la signature rythmique peut décaler les notes existantes. Continuer ?',
-        );
-        if (!ok) return;
-      }
-      const tpm = ticksPerMeasure(newTs);
-      const clampNotes = (arr) =>
-        arr.map((n) => ({
-          ...n,
-          slot: Math.max(0, Math.min(tpm - durationTicks(n.duration), n.slot)),
-        }));
-      updateSong((cur) => ({
-        ...cur,
-        timeSignature: newTs,
-        measures: cur.measures.map((m) => ({
-          ...m,
-          treble: clampNotes(m.treble),
-          bass: clampNotes(m.bass),
-        })),
-      }));
-    },
-    [updateSong],
-  );
+  const changeTimeSignature = useCallback((newTs) => {
+    const s = songRef.current;
+    if (!s || newTs === s.timeSignature) return;
+    const hasNotes = s.measures.some((m) => m.treble.length || m.bass.length);
+    if (hasNotes && !window.confirm('Changer la signature rythmique peut décaler les notes existantes. Continuer ?')) return;
+    const tpm = ticksPerMeasure(newTs);
+    const clamp = (arr) => arr.map((n) => ({ ...n, slot: Math.max(0, Math.min(tpm - durationTicks(n.duration), n.slot)) }));
+    updateSong((cur) => ({
+      ...cur,
+      timeSignature: newTs,
+      measures: cur.measures.map((m) => ({ ...m, treble: clamp(m.treble), bass: clamp(m.bass) })),
+    }));
+  }, [updateSong]);
 
-  // --- Sauvegarde -----------------------------------------------------------
+  // Sauvegarde
   const save = useCallback(async () => {
     const s = songRef.current;
-    if (!s) return;
-    if (!isSupabaseConfigured) {
-      setLoadError('config');
-      return;
-    }
+    if (!s || !isSupabaseConfigured) return;
     setSaving(true);
     try {
-      // upsert : insère le morceau s'il n'existe pas encore, le met à jour sinon.
       const { error } = await supabase.from(SONGS_TABLE).upsert(songToRow(s));
       if (error) throw error;
       dirtyRef.current = false;
@@ -242,26 +186,22 @@ export default function Editor() {
     }
   }, []);
 
-  // Autosave toutes les 30 s si des modifications sont en attente.
+  // Autosave : 3 secondes après la dernière modification
   useEffect(() => {
-    const t = setInterval(() => {
+    if (!dirty) return;
+    const t = setTimeout(() => {
       if (dirtyRef.current && isSupabaseConfigured) save();
-    }, 30000);
-    return () => clearInterval(t);
-  }, [save]);
+    }, 3000);
+    return () => clearTimeout(t);
+  }, [dirty, save]);
 
-  // --- Lecture --------------------------------------------------------------
+  // Lecture
   const handlePlay = useCallback(async () => {
     const engine = engineRef.current;
     if (!engine || !songRef.current) return;
     setAudioStatus('loading');
-    try {
-      await engine.init();
-    } catch (e) {
-      /* le moteur bascule sur le synthé en interne */
-    }
+    try { await engine.init(); } catch (e) { /* bascule interne */ }
     setAudioStatus(engine.status);
-
     const from = cursorTick ?? 0;
     playStartRef.current = from;
     setIsPlaying(true);
@@ -270,10 +210,7 @@ export default function Editor() {
         setCursorTick(t);
         staffRef.current?.scrollToX(tickToX(t, songRef.current.timeSignature));
       },
-      onEnd: () => {
-        setIsPlaying(false);
-        setCursorTick(playStartRef.current);
-      },
+      onEnd: () => { setIsPlaying(false); setCursorTick(playStartRef.current); },
     });
   }, [cursorTick]);
 
@@ -283,61 +220,114 @@ export default function Editor() {
     setCursorTick(0);
   }, []);
 
-  // --- Glisser-déposer depuis la palette ------------------------------------
-  const handleToolPointerDown = useCallback(
-    (tool, e) => {
-      e.preventDefault();
-      const start = { x: e.clientX, y: e.clientY };
-      const state = { dragging: false };
+  // Glisser-déposer depuis la palette
+  const handleToolPointerDown = useCallback((tool, e) => {
+    e.preventDefault();
+    const start = { x: e.clientX, y: e.clientY };
+    const state = { dragging: false };
 
-      const onMove = (ev) => {
-        const dist = Math.hypot(ev.clientX - start.x, ev.clientY - start.y);
-        if (!state.dragging && dist > 5) {
-          state.dragging = true;
-          setDraggingTool(tool);
+    const onMove = (ev) => {
+      if (!state.dragging && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) > 5) {
+        state.dragging = true;
+        setDraggingTool(tool);
+      }
+      if (state.dragging) setDragPos({ x: ev.clientX, y: ev.clientY });
+    };
+
+    const onUp = (ev) => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      setDraggingTool(null);
+      if (state.dragging) {
+        if (staffRef.current?.isInside(ev.clientX, ev.clientY)) {
+          addNote(staffRef.current.clientToPlacement(ev.clientX, ev.clientY), tool);
         }
-        if (state.dragging) setDragPos({ x: ev.clientX, y: ev.clientY });
-      };
+      } else {
+        setSelectedTool((prev) => (toolKey(prev) === toolKey(tool) ? null : tool));
+      }
+    };
 
-      const onUp = (ev) => {
-        window.removeEventListener('pointermove', onMove);
-        window.removeEventListener('pointerup', onUp);
-        setDraggingTool(null);
-        if (state.dragging) {
-          if (staffRef.current?.isInside(ev.clientX, ev.clientY)) {
-            const placement = staffRef.current.clientToPlacement(ev.clientX, ev.clientY);
-            addNote(placement, tool);
-          }
-        } else {
-          // simple clic → (dé)sélection de l'outil pour le mode clic-pour-poser
-          setSelectedTool((prev) => (toolKey(prev) === toolKey(tool) ? null : tool));
-        }
-      };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  }, [addNote]);
 
-      window.addEventListener('pointermove', onMove);
-      window.addEventListener('pointerup', onUp);
-    },
-    [addNote],
-  );
+  // Note sélectionnée (pour info dans la barre)
+  const selectedNote = useMemo(() => {
+    if (!song || !selectedNoteId) return null;
+    for (const m of song.measures) {
+      for (const clef of ['treble', 'bass']) {
+        const n = m[clef].find((note) => note.id === selectedNoteId);
+        if (n) return n;
+      }
+    }
+    return null;
+  }, [song, selectedNoteId]);
 
-  // --- Suppression au clavier ----------------------------------------------
+  // Raccourcis clavier
   useEffect(() => {
     function onKey(e) {
       const tag = document.activeElement?.tagName;
       if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
-      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedNoteId) {
+      const { key } = e;
+
+      // Ctrl+S : sauvegarder
+      if ((e.ctrlKey || e.metaKey) && (key === 's' || key === 'S')) {
+        e.preventDefault();
+        save();
+        return;
+      }
+
+      // Espace : play/stop
+      if (key === ' ') {
+        e.preventDefault();
+        isPlaying ? handleStop() : handlePlay();
+        return;
+      }
+
+      // 1–6 : durée de note (garde le type note/silence)
+      if (KEY_DURATION[key]) {
+        const dur = KEY_DURATION[key];
+        setSelectedTool((prev) => {
+          const type = prev?.type || 'note';
+          const tools = type === 'rest' ? REST_TOOLS : DURATION_TOOLS;
+          return tools.find((t) => t.duration === dur) || { type, duration: dur, label: DURATIONS[dur].label };
+        });
+        return;
+      }
+
+      // R : basculer note ↔ silence (même durée)
+      if (key === 'r' || key === 'R') {
+        setSelectedTool((prev) => {
+          if (!prev) return REST_TOOLS[2]; // soupir par défaut
+          const newType = prev.type === 'note' ? 'rest' : 'note';
+          const tools = newType === 'rest' ? REST_TOOLS : DURATION_TOOLS;
+          return tools.find((t) => t.duration === prev.duration) || prev;
+        });
+        return;
+      }
+
+      // Altérations
+      if (key === '#') { setAccidental('sharp'); return; }
+      if (key === 'b') { setAccidental('flat'); return; }
+      if (key === 'n') { setAccidental(null); return; }
+
+      // M : ajouter une mesure
+      if (key === 'm' || key === 'M') { addMeasure(); return; }
+
+      // Échap : déselectionner l'outil
+      if (key === 'Escape') { setSelectedTool(null); setSelectedNoteId(null); return; }
+
+      // Suppr / Backspace : effacer la note sélectionnée
+      if ((key === 'Delete' || key === 'Backspace') && selectedNoteId) {
         e.preventDefault();
         removeNote(selectedNoteId);
       }
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [selectedNoteId, removeNote]);
+  }, [selectedNoteId, removeNote, isPlaying, handlePlay, handleStop, save, addMeasure]);
 
-  // --- Rendu ----------------------------------------------------------------
-  if (loading || !song) {
-    return <div className="editor-loading">Chargement de la partition…</div>;
-  }
+  if (loading || !song) return <div className="editor-loading">Chargement de la partition…</div>;
 
   return (
     <div className="editor">
@@ -359,45 +349,51 @@ export default function Editor() {
         onBack={() => navigate('/')}
       />
 
-      {loadError === 'config' ? (
+      {loadError === 'config' && (
         <div className="banner banner--warn">
-          Supabase n'est pas configuré : vos modifications ne seront pas sauvegardées. Renseignez vos
-          clés dans <code>.env</code> (ou <code>src/supabase.js</code>). Vous pouvez tout de même
-          éditer, jouer et exporter localement.
+          Supabase non configuré — modifications non sauvegardées. Vous pouvez tout de même éditer, jouer et exporter.
         </div>
-      ) : loadError ? (
+      )}
+      {loadError && loadError !== 'config' && (
         <div className="banner banner--error">Erreur Supabase : {loadError}</div>
-      ) : null}
+      )}
 
       <main className="editor__stage">
         <div className="editor__hint">
-          Glissez une note depuis la palette, ou sélectionnez-en une puis cliquez sur la portée.
-          Cliquez sur une note pour la sélectionner, puis Suppr pour l'effacer.
-          {selectedNoteId && (
-            <button
-              type="button"
-              className="btn btn--danger btn--small"
-              onClick={() => removeNote(selectedNoteId)}
-            >
-              🗑 Supprimer la note
-            </button>
+          {selectedNote ? (
+            <>
+              <span className="editor__hint-note">
+                {selectedNote.rest
+                  ? `Silence — ${DURATIONS[selectedNote.duration]?.label || selectedNote.duration}`
+                  : `${pitchLabelFr(selectedNote.pitch, selectedNote.accidental)} — ${DURATIONS[selectedNote.duration]?.label}`
+                }
+              </span>
+              <button type="button" className="btn btn--danger btn--small" onClick={() => removeNote(selectedNoteId)}>
+                Supprimer (⌫)
+              </button>
+            </>
+          ) : hoverPitch && selectedTool ? (
+            <span className="editor__hint-note">⟶ {hoverPitch}</span>
+          ) : selectedTool ? (
+            <span>{selectedTool.label} — cliquez ou glissez sur la portée pour placer · R pour basculer silence</span>
+          ) : (
+            <span>Palette ci-dessous · Raccourcis : <kbd>1</kbd>–<kbd>6</kbd> durées · <kbd>R</kbd> silence · <kbd>#</kbd> <kbd>b</kbd> <kbd>n</kbd> altérations · <kbd>Espace</kbd> lecture</span>
           )}
         </div>
+
         <StaffCanvas
           ref={staffRef}
           song={song}
-          hand={hand}
           selectedTool={selectedTool}
+          accidental={accidental}
           selectedNoteId={selectedNoteId}
           cursorTick={cursorTick}
           isPlaying={isPlaying}
           onSelectNote={(id) => setSelectedNoteId(id)}
           onPlaceNote={(placement) => addNote(placement, selectedTool)}
-          onSetCursor={(tick) => {
-            setSelectedNoteId(null);
-            setCursorTick(tick);
-          }}
+          onSetCursor={(tick) => { setSelectedNoteId(null); setCursorTick(tick); }}
           onAddMeasure={addMeasure}
+          onHoverPitch={setHoverPitch}
         />
       </main>
 
@@ -406,13 +402,26 @@ export default function Editor() {
         onToolPointerDown={handleToolPointerDown}
         accidental={accidental}
         onChangeAccidental={setAccidental}
-        hand={hand}
-        onChangeHand={setHand}
       />
 
       {draggingTool && (
         <div className="drag-preview" style={{ left: dragPos.x, top: dragPos.y }}>
-          <ToolIcon tool={draggingTool} color="#2C1A0E" />
+          <svg width="34" height="44" viewBox="0 0 40 48">
+            {draggingTool.type === 'note' ? (
+              <>
+                <ellipse cx="13" cy="33" rx="7" ry="5" transform="rotate(-18 13 33)"
+                  fill={draggingTool.duration === '1n' || draggingTool.duration === '2n' ? 'none' : '#2C1A0E'}
+                  stroke="#2C1A0E" strokeWidth={draggingTool.duration === '1n' || draggingTool.duration === '2n' ? 2 : 1} />
+                {draggingTool.duration !== '1n' && (
+                  <line x1="20" y1="33" x2="20" y2="7" stroke="#2C1A0E" strokeWidth="1.7" />
+                )}
+              </>
+            ) : (
+              <text x="20" y="32" textAnchor="middle" fontFamily="'Noto Music', serif" fontSize="30" fill="#2C1A0E">
+                {'\u{1D13D}'}
+              </text>
+            )}
+          </svg>
         </div>
       )}
 

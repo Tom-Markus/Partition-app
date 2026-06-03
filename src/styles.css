@@ -282,9 +282,25 @@ code {
   font-size: 0.82rem;
   color: rgba(44, 26, 14, 0.6);
   margin-bottom: 10px;
+  min-height: 28px;
   display: flex;
   align-items: center;
   gap: 12px;
+}
+.editor__hint-note {
+  font-weight: 600;
+  color: var(--accent);
+  font-size: 0.9rem;
+}
+.editor__hint kbd {
+  display: inline-block;
+  background: rgba(44, 26, 14, 0.08);
+  border: 1px solid rgba(44, 26, 14, 0.18);
+  border-radius: 4px;
+  padding: 0 5px;
+  font-family: 'SF Mono', 'Consolas', monospace;
+  font-size: 0.75rem;
+  line-height: 1.6;
 }
 .staff-scroll {
   flex: 1;
@@ -326,21 +342,33 @@ code {
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: rgba(245, 240, 232, 0.6);
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
-.palette__title--spaced {
-  margin-top: 8px;
+.palette__hint {
+  display: inline-block;
+  background: rgba(245, 240, 232, 0.12);
+  border: 1px solid rgba(245, 240, 232, 0.2);
+  border-radius: 3px;
+  padding: 0 4px;
+  font-size: 0.62rem;
+  font-family: 'SF Mono', 'Consolas', monospace;
+  text-transform: none;
+  letter-spacing: 0;
 }
 .palette__row {
   display: flex;
   gap: 8px;
 }
 .tool-box {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 2px;
-  width: 64px;
-  padding: 6px 4px;
+  width: 68px;
+  padding: 8px 4px 6px;
   background: rgba(245, 240, 232, 0.06);
   border: 1.5px solid transparent;
   border-radius: 8px;
@@ -350,17 +378,28 @@ code {
   transition: background var(--transition), border-color var(--transition);
 }
 .tool-box:hover {
-  background: rgba(245, 240, 232, 0.14);
+  background: rgba(245, 240, 232, 0.16);
+  border-color: rgba(245, 240, 232, 0.2);
 }
 .tool-box--selected {
   border-color: var(--accent-hover);
-  background: rgba(139, 82, 48, 0.35);
+  background: rgba(139, 82, 48, 0.38);
 }
 .tool-box__label {
-  font-size: 0.62rem;
+  font-size: 0.64rem;
   text-align: center;
   line-height: 1.1;
   color: rgba(245, 240, 232, 0.85);
+}
+.tool-box__key {
+  position: absolute;
+  top: 3px;
+  right: 5px;
+  font-size: 0.56rem;
+  font-family: 'SF Mono', 'Consolas', monospace;
+  color: rgba(245, 240, 232, 0.38);
+  line-height: 1;
+  pointer-events: none;
 }
 
 .toggle-set {

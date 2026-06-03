@@ -1,4 +1,4 @@
-import { forwardRef, useImperativeHandle, useRef } from 'react';
+import { forwardRef, useImperativeHandle, useRef, useState } from 'react';
 import {
   LAYOUT,
   durationTicks,
@@ -14,51 +14,44 @@ import {
   totalWidth,
   staffTop,
   parseTimeSignature,
+  pitchLabelFr,
 } from '../lib/music';
 
-// ===========================================================================
-// StaffCanvas — rendu SVG du grand staff (clé de sol + clé de fa).
-// Gère aussi les clics : sélection d'une note, pose au clic, déplacement du
-// curseur de lecture. Le glisser-déposer depuis la palette est piloté par
-// l'Editor, qui appelle la méthode exposée `clientToPlacement`.
-// ===========================================================================
-
-const TREBLE_CLEF = '\u{1D11E}'; // 𝄞
-const BASS_CLEF = '\u{1D122}'; // 𝄢
+const TREBLE_CLEF = '\u{1D11E}';
+const BASS_CLEF = '\u{1D122}';
 
 const REST_GLYPH = {
-  '1n': '\u{1D13B}', // 𝄻 pause (ronde)
-  '2n': '\u{1D13C}', // 𝄼 demi-pause
-  '4n': '\u{1D13D}', // 𝄽 soupir
-  '8n': '\u{1D13E}', // 𝄾 demi-soupir
-  '16n': '\u{1D13F}', // 𝄿 quart de soupir
+  '1n': '\u{1D13B}',
+  '2n': '\u{1D13C}',
+  '4n': '\u{1D13D}',
+  '8n': '\u{1D13E}',
+  '16n': '\u{1D13F}',
 };
 
 const FLAG_COUNT = { '8n': 1, '16n': 2, '32n': 3 };
-
 const INK = '#1c1208';
 const PAPER = '#FFFDF7';
 const ACCENT = '#8B5230';
+const GHOST_COLOR = '#4a7fc1';
 
-// --- Altérations (dessinées en formes SVG pour un rendu net) ---------------
 function Accidental({ ax, ay, type, color }) {
   if (type === 'sharp') {
     return (
       <g stroke={color} strokeLinecap="round">
-        <line x1={ax - 3} y1={ay - 8} x2={ax - 3} y2={ay + 6} strokeWidth="1.3" />
-        <line x1={ax + 3} y1={ay - 6} x2={ax + 3} y2={ay + 8} strokeWidth="1.3" />
-        <line x1={ax - 6} y1={ay - 1} x2={ax + 6} y2={ay - 3} strokeWidth="2.4" />
-        <line x1={ax - 6} y1={ay + 5} x2={ax + 6} y2={ay + 3} strokeWidth="2.4" />
+        <line x1={ax - 3} y1={ay - 9} x2={ax - 3} y2={ay + 7} strokeWidth="1.4" />
+        <line x1={ax + 3} y1={ay - 7} x2={ax + 3} y2={ay + 9} strokeWidth="1.4" />
+        <line x1={ax - 7} y1={ay - 1} x2={ax + 7} y2={ay - 4} strokeWidth="2.6" />
+        <line x1={ax - 7} y1={ay + 5} x2={ax + 7} y2={ay + 2} strokeWidth="2.6" />
       </g>
     );
   }
   if (type === 'flat') {
     return (
       <g stroke={color} fill="none" strokeLinecap="round" strokeLinejoin="round">
-        <line x1={ax - 3} y1={ay - 11} x2={ax - 3} y2={ay + 5} strokeWidth="1.4" />
+        <line x1={ax - 3} y1={ay - 13} x2={ax - 3} y2={ay + 6} strokeWidth="1.5" />
         <path
-          d={`M ${ax - 3} ${ay - 1} C ${ax + 6} ${ay - 3}, ${ax + 6} ${ay + 5}, ${ax - 3} ${ay + 5}`}
-          strokeWidth="1.6"
+          d={`M ${ax - 3} ${ay - 1} C ${ax + 7} ${ay - 3}, ${ax + 7} ${ay + 6}, ${ax - 3} ${ay + 6}`}
+          strokeWidth="1.7"
         />
       </g>
     );
@@ -66,122 +59,101 @@ function Accidental({ ax, ay, type, color }) {
   if (type === 'natural') {
     return (
       <g stroke={color} strokeLinecap="round">
-        <line x1={ax - 3} y1={ay - 9} x2={ax - 3} y2={ay + 3} strokeWidth="1.3" />
-        <line x1={ax + 3} y1={ay - 3} x2={ax + 3} y2={ay + 9} strokeWidth="1.3" />
-        <line x1={ax - 3} y1={ay - 2} x2={ax + 3} y2={ay - 4} strokeWidth="2" />
-        <line x1={ax - 3} y1={ay + 4} x2={ax + 3} y2={ay + 2} strokeWidth="2" />
+        <line x1={ax - 3} y1={ay - 10} x2={ax - 3} y2={ay + 4} strokeWidth="1.4" />
+        <line x1={ax + 3} y1={ay - 4} x2={ax + 3} y2={ay + 10} strokeWidth="1.4" />
+        <line x1={ax - 3} y1={ay - 2} x2={ax + 3} y2={ay - 4} strokeWidth="2.2" />
+        <line x1={ax - 3} y1={ay + 4} x2={ax + 3} y2={ay + 2} strokeWidth="2.2" />
       </g>
     );
   }
   return null;
 }
 
-// --- Lignes supplémentaires (ledger lines) ---------------------------------
-function LedgerLines({ x, y, clef }) {
+function LedgerLines({ x, y, clef, color = INK }) {
   const top = staffTop(clef);
-  const bottom = top + 40;
+  const bottom = top + LAYOUT.lineGap * 4;
   const lines = [];
-  for (let ly = top - 10; ly >= y; ly -= 10) lines.push(ly);
-  for (let ly = bottom + 10; ly <= y; ly += 10) lines.push(ly);
+  for (let ly = top - LAYOUT.lineGap; ly >= y; ly -= LAYOUT.lineGap) lines.push(ly);
+  for (let ly = bottom + LAYOUT.lineGap; ly <= y; ly += LAYOUT.lineGap) lines.push(ly);
   return (
     <>
       {lines.map((ly) => (
-        <line
-          key={ly}
-          x1={x - 9}
-          y1={ly}
-          x2={x + 9}
-          y2={ly}
-          stroke={INK}
-          strokeWidth="1.2"
-        />
+        <line key={ly} x1={x - 11} y1={ly} x2={x + 11} y2={ly} stroke={color} strokeWidth="1.3" />
       ))}
     </>
   );
 }
 
-// --- Une note (tête + hampe + crochets + altération) ------------------------
-function Note({ note, clef, x, selected, onSelect }) {
+function Note({ note, clef, x, selected, onSelect, ghost = false }) {
   const y = pitchY(note.pitch, clef);
-  const color = selected ? ACCENT : INK;
+  const color = ghost ? GHOST_COLOR : selected ? ACCENT : INK;
   const hollow = note.duration === '1n' || note.duration === '2n';
   const hasStem = note.duration !== '1n';
-
-  // Direction de hampe : vers le haut si la note est sous la ligne médiane.
-  const middleY = staffTop(clef) + 20;
+  const middleY = staffTop(clef) + 2 * LAYOUT.lineGap;
   const stemUp = y > middleY;
-  const stemLen = 34;
-  const stemX = stemUp ? x + 5.6 : x - 5.6;
+  const stemLen = 42;
+  const stemX = stemUp ? x + 7 : x - 7;
   const stemEndY = stemUp ? y - stemLen : y + stemLen;
 
   const flags = FLAG_COUNT[note.duration] || 0;
   const flagPaths = [];
   for (let i = 0; i < flags; i += 1) {
-    const ey = stemUp ? stemEndY + i * 7 : stemEndY - i * 7;
+    const ey = stemUp ? stemEndY + i * 9 : stemEndY - i * 9;
     const d = stemUp
-      ? `M ${stemX} ${ey} c 10 4 11 13 4 21`
-      : `M ${stemX} ${ey} c 10 -4 11 -13 4 -21`;
+      ? `M ${stemX} ${ey} c 12 5 13 16 5 25`
+      : `M ${stemX} ${ey} c 12 -5 13 -16 5 -25`;
     flagPaths.push(d);
   }
 
-  return (
-    <g
-      data-note-id={note.id}
-      onPointerDown={(e) => {
-        e.stopPropagation();
-        onSelect(note.id);
-      }}
-      style={{ cursor: 'pointer' }}
-    >
-      {/* zone de clic élargie */}
-      <rect x={x - 12} y={y - 8} width="24" height="16" fill="transparent" />
-      <LedgerLines x={x} y={y} clef={clef} />
-      {note.accidental && note.accidental !== 'natural' ? (
-        <Accidental ax={x - 14} ay={y} type={note.accidental} color={color} />
-      ) : note.accidental === 'natural' ? (
-        <Accidental ax={x - 14} ay={y} type="natural" color={color} />
-      ) : null}
+  const interactProps = ghost
+    ? {}
+    : { onPointerDown: (e) => { e.stopPropagation(); onSelect(note.id); }, style: { cursor: 'pointer' } };
 
+  return (
+    <g data-note-id={note.id} {...interactProps}>
+      {!ghost && <rect x={x - 13} y={y - 9} width="26" height="18" fill="transparent" />}
+      <LedgerLines x={x} y={y} clef={clef} color={color} />
+      {note.accidental && note.accidental !== 'natural' && (
+        <Accidental ax={x - 16} ay={y} type={note.accidental} color={color} />
+      )}
+      {note.accidental === 'natural' && (
+        <Accidental ax={x - 16} ay={y} type="natural" color={color} />
+      )}
       <ellipse
         cx={x}
         cy={y}
-        rx={6.2}
-        ry={4.5}
+        rx={7}
+        ry={5}
         transform={`rotate(-18 ${x} ${y})`}
         fill={hollow ? PAPER : color}
         stroke={color}
-        strokeWidth={hollow ? 1.8 : 1}
+        strokeWidth={hollow ? 2 : 1}
       />
       {hasStem && (
-        <line x1={stemX} y1={y} x2={stemX} y2={stemEndY} stroke={color} strokeWidth="1.6" />
+        <line x1={stemX} y1={y} x2={stemX} y2={stemEndY} stroke={color} strokeWidth="1.7" />
       )}
       {flagPaths.map((d, i) => (
-        <path key={i} d={d} fill="none" stroke={color} strokeWidth="3" strokeLinecap="round" />
+        <path key={i} d={d} fill="none" stroke={color} strokeWidth="3.2" strokeLinecap="round" />
       ))}
     </g>
   );
 }
 
-// --- Un silence -------------------------------------------------------------
-function Rest({ note, clef, x, selected, onSelect }) {
-  const color = selected ? ACCENT : INK;
-  const y = staffTop(clef) + 20;
+function Rest({ note, clef, x, selected, onSelect, ghost = false }) {
+  const color = ghost ? GHOST_COLOR : selected ? ACCENT : INK;
+  const y = staffTop(clef) + 2 * LAYOUT.lineGap;
+  const interactProps = ghost
+    ? {}
+    : { onPointerDown: (e) => { e.stopPropagation(); onSelect(note.id); }, style: { cursor: 'pointer' } };
   return (
-    <g
-      data-note-id={note.id}
-      onPointerDown={(e) => {
-        e.stopPropagation();
-        onSelect(note.id);
-      }}
-      style={{ cursor: 'pointer' }}
-    >
-      <rect x={x - 10} y={y - 18} width="20" height="34" fill="transparent" />
+    <g data-note-id={note.id} {...interactProps}>
+      {!ghost && <rect x={x - 12} y={y - 20} width="24" height="38" fill="transparent" />}
       <text
         x={x}
-        y={y + 6}
+        y={y + 7}
         textAnchor="middle"
         fontFamily="'Noto Music', serif"
-        fontSize="30"
+        fontSize="32"
         fill={color}
       >
         {REST_GLYPH[note.duration] || REST_GLYPH['4n']}
@@ -190,12 +162,11 @@ function Rest({ note, clef, x, selected, onSelect }) {
   );
 }
 
-// --- Composant principal ----------------------------------------------------
 const StaffCanvas = forwardRef(function StaffCanvas(props, ref) {
   const {
     song,
-    hand,
     selectedTool,
+    accidental,
     selectedNoteId,
     cursorTick,
     isPlaying,
@@ -203,71 +174,62 @@ const StaffCanvas = forwardRef(function StaffCanvas(props, ref) {
     onPlaceNote,
     onSetCursor,
     onAddMeasure,
+    onHoverPitch,
   } = props;
 
   const svgRef = useRef(null);
   const scrollRef = useRef(null);
+  const placementRef = useRef(null);
+  const [ghostInfo, setGhostInfo] = useState(null);
+  const [hoverMeasure, setHoverMeasure] = useState(null);
 
   const measureCount = song.measures.length;
   const tpm = ticksPerMeasure(song.timeSignature);
   const width = totalWidth(measureCount);
   const height = LAYOUT.height;
   const { num, den } = parseTimeSignature(song.timeSignature);
+  const trebleTop = LAYOUT.trebleTop;
+  const bassTop = LAYOUT.bassTop;
+  const bassBottom = bassTop + LAYOUT.lineGap * 4;
 
-  // Convertit des coordonnées écran en placement musical (clé, hauteur, mesure,
-  // slot). Exposé à l'Editor pour le glisser-déposer.
-  useImperativeHandle(
-    ref,
-    () => ({
-      clientToPlacement(clientX, clientY) {
-        const rect = svgRef.current.getBoundingClientRect();
-        const localX = clientX - rect.left;
-        const localY = clientY - rect.top;
+  // Always up-to-date placement function (ref avoids stale closures in imperative handle).
+  placementRef.current = (localX, localY) => {
+    const trebleMid = trebleTop + 2 * LAYOUT.lineGap;
+    const bassMid = bassTop + 2 * LAYOUT.lineGap;
+    const clef = Math.abs(localY - trebleMid) <= Math.abs(localY - bassMid) ? 'treble' : 'bass';
+    const pitch = diatonicToPitch(clampDiatonic(yToDiatonic(localY, clef)));
+    let measureIndex = Math.floor((localX - LAYOUT.marginLeft) / LAYOUT.measureWidth);
+    measureIndex = Math.max(0, Math.min(measureCount - 1, measureIndex));
+    const durTk = selectedTool ? durationTicks(selectedTool.duration) : 8;
+    const startX = measureStartX(measureIndex) + LAYOUT.noteStartPad;
+    const frac = (localX - startX) / usableWidth();
+    let slot = Math.round((frac * tpm) / durTk) * durTk;
+    slot = Math.max(0, Math.min(tpm - durTk, slot));
+    return { clef, pitch, measureIndex, slot, globalTick: measureIndex * tpm + slot };
+  };
 
-        const clef = hand === 'left' ? 'bass' : 'treble';
-        const pitch = diatonicToPitch(clampDiatonic(yToDiatonic(localY, clef)));
+  useImperativeHandle(ref, () => ({
+    clientToPlacement(clientX, clientY) {
+      const rect = svgRef.current.getBoundingClientRect();
+      return placementRef.current(clientX - rect.left, clientY - rect.top);
+    },
+    scrollToX(x) {
+      const el = scrollRef.current;
+      if (!el) return;
+      if (x < el.scrollLeft + 60 || x > el.scrollLeft + el.clientWidth - 60) {
+        el.scrollTo({ left: Math.max(0, x - el.clientWidth / 2), behavior: 'smooth' });
+      }
+    },
+    isInside(clientX, clientY) {
+      const rect = scrollRef.current?.getBoundingClientRect();
+      if (!rect) return false;
+      return clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom;
+    },
+  }), []);
 
-        let measureIndex = Math.floor((localX - LAYOUT.marginLeft) / LAYOUT.measureWidth);
-        measureIndex = Math.max(0, Math.min(measureCount - 1, measureIndex));
-
-        const durTk = selectedTool ? durationTicks(selectedTool.duration) : 8;
-        const startX = measureStartX(measureIndex) + LAYOUT.noteStartPad;
-        const frac = (localX - startX) / usableWidth();
-        let slot = Math.round((frac * tpm) / durTk) * durTk;
-        slot = Math.max(0, Math.min(tpm - durTk, slot));
-
-        return { clef, pitch, measureIndex, slot, globalTick: measureIndex * tpm + slot };
-      },
-      scrollToX(x) {
-        const el = scrollRef.current;
-        if (!el) return;
-        const target = x - el.clientWidth / 2;
-        if (x < el.scrollLeft + 60 || x > el.scrollLeft + el.clientWidth - 60) {
-          el.scrollTo({ left: Math.max(0, target), behavior: 'smooth' });
-        }
-      },
-      // Le point (écran) est-il au-dessus de la zone visible de la portée ?
-      isInside(clientX, clientY) {
-        const rect = scrollRef.current?.getBoundingClientRect();
-        if (!rect) return false;
-        return (
-          clientX >= rect.left &&
-          clientX <= rect.right &&
-          clientY >= rect.top &&
-          clientY <= rect.bottom
-        );
-      },
-    }),
-    [hand, selectedTool, measureCount, tpm],
-  );
-
-  // Clic sur une zone vide de la portée : pose une note (si un outil est
-  // sélectionné) ou déplace le curseur de lecture.
   function handleSvgPointerDown(e) {
-    const placement = ref?.current?.clientToPlacement
-      ? ref.current.clientToPlacement(e.clientX, e.clientY)
-      : null;
-    if (!placement) return;
+    const rect = svgRef.current.getBoundingClientRect();
+    const placement = placementRef.current(e.clientX - rect.left, e.clientY - rect.top);
     if (selectedTool) {
       onPlaceNote(placement);
     } else {
@@ -275,31 +237,52 @@ const StaffCanvas = forwardRef(function StaffCanvas(props, ref) {
     }
   }
 
-  // Lignes d'une portée (5 lignes espacées de lineGap).
-  function staffLines(top) {
-    const lines = [];
-    for (let i = 0; i < 5; i += 1) {
-      const y = top + i * LAYOUT.lineGap;
-      lines.push(
-        <line
-          key={i}
-          x1={LAYOUT.staffLeft}
-          y1={y}
-          x2={width - 50}
-          y2={y}
-          stroke={INK}
-          strokeWidth="1"
-        />,
-      );
+  function handleSvgPointerMove(e) {
+    const rect = svgRef.current.getBoundingClientRect();
+    const localX = e.clientX - rect.left;
+    const localY = e.clientY - rect.top;
+
+    const mi = Math.max(0, Math.min(measureCount - 1,
+      Math.floor((localX - LAYOUT.marginLeft) / LAYOUT.measureWidth)));
+    setHoverMeasure(mi);
+
+    if (!selectedTool) {
+      setGhostInfo(null);
+      onHoverPitch?.(null);
+      return;
     }
-    return lines;
+
+    const placement = placementRef.current(localX, localY);
+    const ghostX = slotX(placement.measureIndex, placement.slot, song.timeSignature);
+    setGhostInfo({ clef: placement.clef, pitch: placement.pitch, x: ghostX });
+
+    if (selectedTool.type === 'note') {
+      onHoverPitch?.(pitchLabelFr(placement.pitch, accidental));
+    } else {
+      onHoverPitch?.(null);
+    }
   }
 
-  const trebleTop = LAYOUT.trebleTop;
-  const bassTop = LAYOUT.bassTop;
-  const bassBottom = bassTop + 40;
+  function handleSvgPointerLeave() {
+    setGhostInfo(null);
+    setHoverMeasure(null);
+    onHoverPitch?.(null);
+  }
 
-  // Accolade (approximation en deux courbes de Bézier).
+  function staffLines(top) {
+    return Array.from({ length: 5 }).map((_, i) => (
+      <line
+        key={i}
+        x1={LAYOUT.staffLeft}
+        y1={top + i * LAYOUT.lineGap}
+        x2={width - 50}
+        y2={top + i * LAYOUT.lineGap}
+        stroke={INK}
+        strokeWidth="1"
+      />
+    ));
+  }
+
   const braceTop = trebleTop - 4;
   const braceBottom = bassBottom + 4;
   const braceMid = (braceTop + braceBottom) / 2;
@@ -309,6 +292,8 @@ const StaffCanvas = forwardRef(function StaffCanvas(props, ref) {
     `C ${LAYOUT.braceX + 9} ${braceMid + 12}, ${LAYOUT.braceX - 4} ${braceBottom - 14}, ${LAYOUT.braceX + 7} ${braceBottom}`;
 
   const cursorX = cursorTick != null ? tickToX(cursorTick, song.timeSignature) : null;
+  const beatTicks = tpm / num;
+  const addBtnCy = (trebleTop + bassBottom) / 2;
 
   return (
     <div className="staff-scroll" ref={scrollRef}>
@@ -318,75 +303,87 @@ const StaffCanvas = forwardRef(function StaffCanvas(props, ref) {
         width={width}
         height={height}
         onPointerDown={handleSvgPointerDown}
+        onPointerMove={handleSvgPointerMove}
+        onPointerLeave={handleSvgPointerLeave}
       >
-        {/* fond papier crème */}
+        {/* fond */}
         <rect x="0" y="0" width={width} height={height} fill={PAPER} />
 
-        {/* accolade + barre de liaison gauche */}
-        <path d={bracePath} fill="none" stroke={INK} strokeWidth="2.4" strokeLinecap="round" />
-        <line
-          x1={LAYOUT.staffLeft}
-          y1={trebleTop}
-          x2={LAYOUT.staffLeft}
-          y2={bassBottom}
-          stroke={INK}
-          strokeWidth="1.4"
-        />
+        {/* surbrillance de la mesure survolée */}
+        {hoverMeasure != null && (
+          <rect
+            x={measureStartX(hoverMeasure)}
+            y={trebleTop - 6}
+            width={LAYOUT.measureWidth}
+            height={bassBottom - trebleTop + 12}
+            fill="rgba(139, 82, 48, 0.045)"
+            pointerEvents="none"
+          />
+        )}
 
-        {/* lignes des deux portées */}
+        {/* grille de temps (pointillés par temps) */}
+        {Array.from({ length: measureCount }).map((_, mi) =>
+          Array.from({ length: num - 1 }).map((_, bi) => {
+            const bx = slotX(mi, (bi + 1) * beatTicks, song.timeSignature);
+            return (
+              <line
+                key={`b-${mi}-${bi}`}
+                x1={bx} y1={trebleTop} x2={bx} y2={bassBottom}
+                stroke={INK} strokeWidth="0.5" strokeDasharray="3 5" opacity="0.18"
+                pointerEvents="none"
+              />
+            );
+          }),
+        )}
+
+        {/* numéros de mesure */}
+        {Array.from({ length: measureCount }).map((_, mi) => (
+          <text
+            key={`mn-${mi}`}
+            x={measureStartX(mi) + 4}
+            y={trebleTop - 9}
+            fontSize="10"
+            fontFamily="'Inter', sans-serif"
+            fill={INK}
+            opacity="0.45"
+          >
+            {mi + 1}
+          </text>
+        ))}
+
+        {/* accolade + barre gauche */}
+        <path d={bracePath} fill="none" stroke={INK} strokeWidth="2.4" strokeLinecap="round" />
+        <line x1={LAYOUT.staffLeft} y1={trebleTop} x2={LAYOUT.staffLeft} y2={bassBottom} stroke={INK} strokeWidth="1.4" />
+
         {staffLines(trebleTop)}
         {staffLines(bassTop)}
 
-        {/* clés */}
-        <text
-          x={LAYOUT.clefX}
-          y={trebleTop + 41}
-          textAnchor="middle"
-          fontFamily="'Noto Music', serif"
-          fontSize="58"
-          fill={INK}
-        >
+        {/* clé de sol */}
+        <text x={LAYOUT.clefX} y={trebleTop + 49} textAnchor="middle" fontFamily="'Noto Music', serif" fontSize="60" fill={INK}>
           {TREBLE_CLEF}
         </text>
-        <text
-          x={LAYOUT.clefX}
-          y={bassTop + 28}
-          textAnchor="middle"
-          fontFamily="'Noto Music', serif"
-          fontSize="46"
-          fill={INK}
-        >
+        {/* clé de fa */}
+        <text x={LAYOUT.clefX} y={bassTop + 33} textAnchor="middle" fontFamily="'Noto Music', serif" fontSize="48" fill={INK}>
           {BASS_CLEF}
         </text>
 
-        {/* signature rythmique (numérateur / dénominateur, sur chaque portée) */}
+        {/* signature rythmique */}
         {[trebleTop, bassTop].map((top) => (
           <g key={top} fontFamily="'Playfair Display', serif" fontWeight="700" fill={INK}>
-            <text x={LAYOUT.timeSigX} y={top + 16} textAnchor="middle" fontSize="22">
-              {num}
-            </text>
-            <text x={LAYOUT.timeSigX} y={top + 36} textAnchor="middle" fontSize="22">
-              {den}
-            </text>
+            <text x={LAYOUT.timeSigX} y={top + 19} textAnchor="middle" fontSize="24">{num}</text>
+            <text x={LAYOUT.timeSigX} y={top + 43} textAnchor="middle" fontSize="24">{den}</text>
           </g>
         ))}
 
-        {/* barres de mesure (début + fin de chaque mesure) */}
-        {Array.from({ length: measureCount + 1 }).map((_, i) => {
-          const x = measureStartX(i);
-          const isFinal = i === measureCount;
-          return (
-            <line
-              key={`bar-${i}`}
-              x1={x}
-              y1={trebleTop}
-              x2={x}
-              y2={bassBottom}
-              stroke={INK}
-              strokeWidth={isFinal ? 2.4 : 1.2}
-            />
-          );
-        })}
+        {/* barres de mesure */}
+        {Array.from({ length: measureCount + 1 }).map((_, i) => (
+          <line
+            key={`bar-${i}`}
+            x1={measureStartX(i)} y1={trebleTop}
+            x2={measureStartX(i)} y2={bassBottom}
+            stroke={INK} strokeWidth={i === measureCount ? 2.4 : 1.2}
+          />
+        ))}
 
         {/* notes & silences */}
         {song.measures.map((measure) =>
@@ -395,73 +392,47 @@ const StaffCanvas = forwardRef(function StaffCanvas(props, ref) {
               const x = slotX(measure.index, note.slot, song.timeSignature);
               const selected = note.id === selectedNoteId;
               return note.rest ? (
-                <Rest
-                  key={note.id}
-                  note={note}
-                  clef={clef}
-                  x={x}
-                  selected={selected}
-                  onSelect={onSelectNote}
-                />
+                <Rest key={note.id} note={note} clef={clef} x={x} selected={selected} onSelect={onSelectNote} />
               ) : (
-                <Note
-                  key={note.id}
-                  note={note}
-                  clef={clef}
-                  x={x}
-                  selected={selected}
-                  onSelect={onSelectNote}
-                />
+                <Note key={note.id} note={note} clef={clef} x={x} selected={selected} onSelect={onSelectNote} />
               );
             }),
           ),
         )}
 
-        {/* curseur de lecture / position */}
+        {/* note fantôme (aperçu de placement) */}
+        {ghostInfo && selectedTool && (
+          <g opacity="0.42" pointerEvents="none">
+            {selectedTool.type === 'rest' ? (
+              <Rest
+                note={{ id: 'ghost', duration: selectedTool.duration, rest: true }}
+                clef={ghostInfo.clef} x={ghostInfo.x}
+                selected={false} onSelect={() => {}} ghost
+              />
+            ) : (
+              <Note
+                note={{ id: 'ghost', pitch: ghostInfo.pitch, duration: selectedTool.duration, accidental, rest: false }}
+                clef={ghostInfo.clef} x={ghostInfo.x}
+                selected={false} onSelect={() => {}} ghost
+              />
+            )}
+          </g>
+        )}
+
+        {/* curseur de lecture */}
         {cursorX != null && (
           <line
-            x1={cursorX}
-            y1={trebleTop - 12}
-            x2={cursorX}
-            y2={bassBottom + 12}
+            x1={cursorX} y1={trebleTop - 12} x2={cursorX} y2={bassBottom + 12}
             stroke={isPlaying ? ACCENT : '#B9A78F'}
             strokeWidth={isPlaying ? 2 : 1.4}
           />
         )}
 
-        {/* bouton "+" pour ajouter une mesure */}
-        <g
-          onPointerDown={(e) => {
-            e.stopPropagation();
-            onAddMeasure();
-          }}
-          style={{ cursor: 'pointer' }}
-        >
-          <title>Ajouter une mesure</title>
-          <circle
-            cx={measureStartX(measureCount) + 26}
-            cy={(trebleTop + bassBottom) / 2}
-            r="15"
-            fill="#EDE6D6"
-            stroke={ACCENT}
-            strokeWidth="1.6"
-          />
-          <line
-            x1={measureStartX(measureCount) + 26}
-            y1={(trebleTop + bassBottom) / 2 - 7}
-            x2={measureStartX(measureCount) + 26}
-            y2={(trebleTop + bassBottom) / 2 + 7}
-            stroke={ACCENT}
-            strokeWidth="2"
-          />
-          <line
-            x1={measureStartX(measureCount) + 26 - 7}
-            y1={(trebleTop + bassBottom) / 2}
-            x2={measureStartX(measureCount) + 26 + 7}
-            y2={(trebleTop + bassBottom) / 2}
-            stroke={ACCENT}
-            strokeWidth="2"
-          />
+        {/* bouton + ajouter mesure */}
+        <g onPointerDown={(e) => { e.stopPropagation(); onAddMeasure(); }} style={{ cursor: 'pointer' }}>
+          <title>Ajouter une mesure (M)</title>
+          <circle cx={measureStartX(measureCount) + 28} cy={addBtnCy} r="16" fill="#EDE6D6" stroke={ACCENT} strokeWidth="1.6" />
+          <text x={measureStartX(measureCount) + 28} y={addBtnCy + 7} textAnchor="middle" fontSize="22" fill={ACCENT} fontWeight="300">+</text>
         </g>
       </svg>
     </div>

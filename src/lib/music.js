@@ -102,23 +102,23 @@ export function secondsPerTick(bpm) {
 // MISE EN PAGE DE LA PORTÉE (coordonnées SVG, partagées avec l'export PDF)
 // ===========================================================================
 export const LAYOUT = {
-  lineGap: 10, // espace vertical entre deux lignes d'une portée
-  stepPx: 5, // moitié de lineGap = un pas diatonique (ligne → interligne)
+  lineGap: 12,
+  stepPx: 6,
 
-  trebleTop: 120, // y de la ligne supérieure de la portée de sol
-  bassTop: 180, // y de la ligne supérieure de la portée de fa
+  trebleTop: 65,
+  bassTop: 215,
 
-  height: 330, // hauteur totale du SVG (laisse de la place aux lignes supp.)
+  height: 390,
 
-  braceX: 18, // position x de l'accolade
-  staffLeft: 30, // début des lignes de portée
-  clefX: 52, // centre des clés
-  timeSigX: 86, // centre de la signature rythmique
-  marginLeft: 104, // x de la première barre de mesure
+  braceX: 18,
+  staffLeft: 30,
+  clefX: 52,
+  timeSigX: 86,
+  marginLeft: 104,
 
-  measureWidth: 260, // largeur d'une mesure
-  noteStartPad: 26, // marge interne avant le premier temps
-  noteEndPad: 22, // marge interne après le dernier temps
+  measureWidth: 280,
+  noteStartPad: 28,
+  noteEndPad: 22,
 };
 
 // Valeurs diatoniques de référence pour chaque clé (ligne supérieure).
@@ -170,9 +170,15 @@ export function totalWidth(measureCount) {
   return measureStartX(measureCount) + 70; // +70 pour le bouton "+"
 }
 
-// Détermine la clé à partir d'un y (utile pour les lignes supplémentaires
-// partagées autour du Do central).
 export function clefForY(y) {
-  const middle = (LAYOUT.trebleTop + 40 + LAYOUT.bassTop) / 2; // ~170 (Do central)
+  const middle = (LAYOUT.trebleTop + LAYOUT.lineGap * 4 + LAYOUT.bassTop) / 2;
   return y < middle ? 'treble' : 'bass';
+}
+
+// Nom de note en français avec altération, ex. "Sol♯4", "Ré♭3".
+const FR_NAMES = { C: 'Do', D: 'Ré', E: 'Mi', F: 'Fa', G: 'Sol', A: 'La', B: 'Si' };
+export function pitchLabelFr(pitch, accidental) {
+  const { letter, octave } = parsePitch(pitch);
+  const acc = accidental === 'sharp' ? '♯' : accidental === 'flat' ? '♭' : '';
+  return `${FR_NAMES[letter] || letter}${acc}${octave}`;
 }
