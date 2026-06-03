@@ -174,6 +174,23 @@ export default class PlaybackEngine {
     }
   }
 
+  // --- Aperçu immédiat (clavier piano) ---
+
+  previewAttack(name) {
+    if (!this.ready || !this.instrument) return;
+    try { this.instrument.triggerAttack(name, '+0.01'); } catch {}
+  }
+
+  previewRelease(name) {
+    if (!this.ready || !this.instrument) return;
+    try { this.instrument.triggerRelease(name, '+0.05'); } catch {}
+  }
+
+  previewReleaseAll() {
+    if (!this.ready || !this.instrument) return;
+    try { this.instrument.releaseAll?.(); } catch {}
+  }
+
   dispose() {
     this.stop();
     if (this.instrument) {

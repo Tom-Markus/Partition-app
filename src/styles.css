@@ -417,6 +417,11 @@ code {
   color: var(--accent);
   font-size: 0.88rem;
 }
+.editor__hint-chord {
+  font-weight: 600;
+  color: #c47e1a;
+  font-size: 0.88rem;
+}
 .editor__hint kbd {
   display: inline-block;
   background: rgba(44, 26, 14, 0.07);
@@ -444,27 +449,51 @@ code {
 }
 
 /* ===========================================================================
-   PALETTE (barre du bas)
+   PALETTE (barre du bas) — 2 lignes : contrôles + clavier piano
    =========================================================================== */
 .palette {
   display: flex;
-  align-items: stretch;
-  gap: 20px;
-  min-height: 116px;
-  padding: 10px 16px;
+  flex-direction: column;
   background: var(--palette);
   color: #f5f0e8;
+  flex-shrink: 0;
+}
+/* Ligne 1 : outils de durée + boutons d'action */
+.palette__controls {
+  display: flex;
+  align-items: stretch;
+  gap: 18px;
+  padding: 8px 16px 6px;
+  border-bottom: 1px solid rgba(245, 240, 232, 0.07);
   overflow-x: auto;
   scrollbar-width: thin;
-  scrollbar-color: rgba(245,240,232,0.2) transparent;
+  scrollbar-color: rgba(245,240,232,0.15) transparent;
 }
+
+/* Ligne 2 : piano */
+.palette__piano-row {
+  display: flex;
+  align-items: center;
+  padding: 8px 16px 10px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(245,240,232,0.15) transparent;
+}
+
 .palette__group {
   display: flex;
   flex-direction: column;
   gap: 5px;
+  flex-shrink: 0;
 }
-.palette__group--toggles {
+.palette__group--actions {
   margin-left: auto;
+  flex-shrink: 0;
+}
+.palette__actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
 }
 .palette__title {
   font-size: 0.7rem;
@@ -534,32 +563,50 @@ code {
   pointer-events: none;
 }
 
-.toggle-set {
+/* Boutons d'action piano (Silence, Accord, Pédale) */
+.piano-action-btn {
   display: flex;
-  gap: 5px;
-}
-.toggle {
-  min-width: 38px;
-  padding: 8px 10px;
-  font-family: inherit;
-  font-size: 1.1rem;
-  background: rgba(245, 240, 232, 0.05);
-  border: 1.5px solid transparent;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 7px 12px;
+  background: rgba(245, 240, 232, 0.06);
+  border: 1.5px solid rgba(245, 240, 232, 0.15);
   border-radius: 8px;
   color: #f5f0e8;
   cursor: pointer;
-  transition: background var(--transition), border-color var(--transition);
+  font-family: inherit;
+  transition: background var(--transition), border-color var(--transition), transform var(--transition);
+  min-width: 72px;
 }
-.toggle--wide {
-  font-size: 0.8rem;
-  min-width: auto;
+.piano-action-btn:hover {
+  background: rgba(245, 240, 232, 0.14);
+  border-color: rgba(245, 240, 232, 0.28);
+  transform: translateY(-1px);
 }
-.toggle:hover {
-  background: rgba(245, 240, 232, 0.13);
+.piano-action-btn--active {
+  background: rgba(196, 126, 26, 0.35);
+  border-color: #c47e1a;
 }
-.toggle--active {
-  background: var(--accent-hover);
-  border-color: rgba(201, 138, 91, 0.7);
+.piano-action-btn__icon {
+  font-size: 1.3rem;
+  line-height: 1;
+}
+.piano-action-btn__label {
+  font-size: 0.6rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+}
+
+/* Clavier piano */
+.piano-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  flex: 1;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(245,240,232,0.2) transparent;
+  padding-bottom: 2px;
 }
 
 /* --- Aperçu de glisser-déposer ------------------------------------------- */

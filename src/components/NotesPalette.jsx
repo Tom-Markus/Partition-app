@@ -1,20 +1,21 @@
 import { FLAG_COUNT, REST_GLYPH } from '../lib/music';
+import PianoKeyboard from './PianoKeyboard';
 
 export const DURATION_TOOLS = [
-  { type: 'note', duration: '1n',  label: 'Ronde',         shortcut: '1' },
-  { type: 'note', duration: '2n',  label: 'Blanche',       shortcut: '2' },
-  { type: 'note', duration: '4n',  label: 'Noire',         shortcut: '3' },
-  { type: 'note', duration: '8n',  label: 'Croche',        shortcut: '4' },
-  { type: 'note', duration: '16n', label: 'D. croche',     shortcut: '5' },
-  { type: 'note', duration: '32n', label: 'T. croche',     shortcut: '6' },
+  { type: 'note', duration: '1n',  label: 'Ronde',       shortcut: '1' },
+  { type: 'note', duration: '2n',  label: 'Blanche',     shortcut: '2' },
+  { type: 'note', duration: '4n',  label: 'Noire',       shortcut: '3' },
+  { type: 'note', duration: '8n',  label: 'Croche',      shortcut: '4' },
+  { type: 'note', duration: '16n', label: 'D. croche',   shortcut: '5' },
+  { type: 'note', duration: '32n', label: 'T. croche',   shortcut: '6' },
 ];
 
 export const REST_TOOLS = [
-  { type: 'rest', duration: '1n',  label: 'Pause',         shortcut: '1' },
-  { type: 'rest', duration: '2n',  label: 'Demi-pause',    shortcut: '2' },
-  { type: 'rest', duration: '4n',  label: 'Soupir',        shortcut: '3' },
-  { type: 'rest', duration: '8n',  label: 'Demi-soupir',   shortcut: '4' },
-  { type: 'rest', duration: '16n', label: '¼ soupir',      shortcut: '5' },
+  { type: 'rest', duration: '1n',  label: 'Pause',       shortcut: '1' },
+  { type: 'rest', duration: '2n',  label: 'Demi-pause',  shortcut: '2' },
+  { type: 'rest', duration: '4n',  label: 'Soupir',      shortcut: '3' },
+  { type: 'rest', duration: '8n',  label: 'Demi-soupir', shortcut: '4' },
+  { type: 'rest', duration: '16n', label: '¼ soupir',    shortcut: '5' },
 ];
 
 export function toolKey(tool) {
@@ -73,69 +74,101 @@ function ToolBox({ tool, selected, onPointerDown }) {
 export default function NotesPalette({
   selectedTool,
   onToolPointerDown,
-  accidental,
-  onChangeAccidental,
+  chordMode,
+  onToggleChord,
+  sustainMode,
+  onToggleSustain,
+  onPlaceRest,
+  activeKeys,
+  onPianoKeyDown,
+  onPianoKeyUp,
 }) {
   const selectedKey = toolKey(selectedTool);
 
   return (
     <div className="palette">
-      <div className="palette__group">
-        <span className="palette__title">Notes</span>
-        <div className="palette__row">
-          {DURATION_TOOLS.map((tool) => (
-            <ToolBox
-              key={toolKey(tool)}
-              tool={tool}
-              selected={selectedKey === toolKey(tool)}
-              onPointerDown={onToolPointerDown}
-            />
-          ))}
+      {/* Ligne 1 : durées + silences + boutons d'action */}
+      <div className="palette__controls">
+        <div className="palette__group">
+          <span className="palette__title">Notes</span>
+          <div className="palette__row">
+            {DURATION_TOOLS.map((tool) => (
+              <ToolBox
+                key={toolKey(tool)}
+                tool={tool}
+                selected={selectedKey === toolKey(tool)}
+                onPointerDown={onToolPointerDown}
+              />
+            ))}
+          </div>
+        </div>
+
+        <div className="palette__group">
+          <span className="palette__title">Silences <span className="palette__hint" title="Touche R pour basculer">R</span></span>
+          <div className="palette__row">
+            {REST_TOOLS.map((tool) => (
+              <ToolBox
+                key={toolKey(tool)}
+                tool={tool}
+                selected={selectedKey === toolKey(tool)}
+                onPointerDown={onToolPointerDown}
+              />
+            ))}
+          </div>
+        </div>
+
+        {/* Boutons d'action piano */}
+        <div className="palette__group palette__group--actions">
+          <span className="palette__title">Actions piano</span>
+          <div className="palette__actions">
+            <button
+              type="button"
+              className="piano-action-btn"
+              onClick={onPlaceRest}
+              title="Insérer un silence à la position courante"
+            >
+              <span className="piano-action-btn__icon" style={{ fontFamily: "'Noto Music', serif", fontSize: '1.4rem' }}>
+                {'\u{1D13D}'}
+              </span>
+              <span className="piano-action-btn__label">Silence</span>
+            </button>
+
+            <button
+              type="button"
+              className={`piano-action-btn${chordMode ? ' piano-action-btn--active' : ''}`}
+              onClick={onToggleChord}
+              title={chordMode ? 'Valider l\'accord et avancer (les notes suivantes seront en série)' : 'Mode accord : les prochaines notes seront au même temps'}
+            >
+              <span className="piano-action-btn__icon">
+                {chordMode ? '✓' : '⊕'}
+              </span>
+              <span className="piano-action-btn__label">
+                {chordMode ? 'Valider accord' : 'Accord'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className={`piano-action-btn${sustainMode ? ' piano-action-btn--active' : ''}`}
+              onClick={onToggleSustain}
+              title={sustainMode ? 'Relâcher la pédale de résonance' : 'Maintenir les notes (pédale de résonance)'}
+            >
+              <span className="piano-action-btn__icon">𝄽</span>
+              <span className="piano-action-btn__label">
+                {sustainMode ? 'Pédale ●' : 'Pédale'}
+              </span>
+            </button>
+          </div>
         </div>
       </div>
 
-      <div className="palette__group">
-        <span className="palette__title">Silences <span className="palette__hint" title="Touche R pour basculer">R</span></span>
-        <div className="palette__row">
-          {REST_TOOLS.map((tool) => (
-            <ToolBox
-              key={toolKey(tool)}
-              tool={tool}
-              selected={selectedKey === toolKey(tool)}
-              onPointerDown={onToolPointerDown}
-            />
-          ))}
-        </div>
-      </div>
-
-      <div className="palette__group palette__group--toggles">
-        <span className="palette__title">Altération</span>
-        <div className="toggle-set">
-          <button
-            type="button"
-            className={`toggle${accidental === 'sharp' ? ' toggle--active' : ''}`}
-            onClick={() => onChangeAccidental(accidental === 'sharp' ? null : 'sharp')}
-            title="Dièse (#)"
-          >
-            ♯
-          </button>
-          <button
-            type="button"
-            className={`toggle${accidental == null ? ' toggle--active' : ''}`}
-            onClick={() => onChangeAccidental(null)}
-            title="Naturel (n)"
-          >
-            ♮
-          </button>
-          <button
-            type="button"
-            className={`toggle${accidental === 'flat' ? ' toggle--active' : ''}`}
-            onClick={() => onChangeAccidental(accidental === 'flat' ? null : 'flat')}
-            title="Bémol (b)"
-          >
-            ♭
-          </button>
-        </div>
+      {/* Ligne 2 : clavier de piano */}
+      <div className="palette__piano-row">
+        <PianoKeyboard
+          activeKeys={activeKeys}
+          onKeyDown={onPianoKeyDown}
+          onKeyUp={onPianoKeyUp}
+        />
       </div>
     </div>
   );

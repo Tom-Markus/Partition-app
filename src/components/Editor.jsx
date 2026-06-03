@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { supabase, SONGS_TABLE, isSupabaseConfigured, rowToSong, songToRow } from '../supabase';
-import { DURATIONS, ticksPerMeasure, durationTicks, tickToX, pitchLabelFr } from '../lib/music';
+import {
+  DURATIONS, ticksPerMeasure, durationTicks, tickToX,
+  pitchLabelFr, pitchToMidi, soundingName,
+} from '../lib/music';
 import Toolbar from './Toolbar';
 import StaffCanvas from './StaffCanvas';
 import NotesPalette, { DURATION_TOOLS, REST_TOOLS, toolKey } from './NotesPalette';
@@ -53,7 +56,6 @@ export default function Editor() {
   const [saveError, setSaveError] = useState(null);
 
   const [selectedTool, setSelectedTool] = useState(null);
-  const [accidental, setAccidental] = useState(null);
   const [selectedNoteId, setSelectedNoteId] = useState(null);
   const [hoverPitch, setHoverPitch] = useState(null);
 
@@ -70,6 +72,15 @@ export default function Editor() {
   const [historyLen, setHistoryLen] = useState(1);
   const historyRef = useRef({ stack: [], index: 0 });
 
+  // Piano
+  const [insertionPoint, setInsertionPoint] = useState({ measureIndex: 0, slot: 0 });
+  const insertionPointRef = useRef({ measureIndex: 0, slot: 0 });
+  const [chordMode, setChordMode] = useState(false);
+  const chordModeRef = useRef(false);
+  const [sustainMode, setSustainMode] = useState(false);
+  const sustainModeRef = useRef(false);
+  const [activePianoKeys, setActivePianoKeys] = useState([]);
+
   const [draggingTool, setDraggingTool] = useState(null);
   const [dragPos, setDragPos] = useState({ x: 0, y: 0 });
 
@@ -78,8 +89,13 @@ export default function Editor() {
   const songRef = useRef(null);
   const dirtyRef = useRef(false);
   const playStartRef = useRef(0);
+  const selectedToolRef = useRef(null);
 
   useEffect(() => { songRef.current = song; }, [song]);
+  useEffect(() => { selectedToolRef.current = selectedTool; }, [selectedTool]);
+  useEffect(() => { chordModeRef.current = chordMode; }, [chordMode]);
+  useEffect(() => { sustainModeRef.current = sustainMode; }, [sustainMode]);
+  useEffect(() => { insertionPointRef.current = insertionPoint; }, [insertionPoint]);
 
   useEffect(() => {
     engineRef.current = new PlaybackEngine();
@@ -135,7 +151,6 @@ export default function Editor() {
     const prev = songRef.current;
     if (!prev) return;
     const next = updater(prev);
-    // Push to undo history (drops any redo future)
     const { stack, index } = historyRef.current;
     const newStack = [...stack.slice(0, index + 1), next];
     const trimmed = newStack.length > HISTORY_LIMIT ? newStack.slice(-HISTORY_LIMIT) : newStack;
@@ -174,6 +189,140 @@ export default function Editor() {
   const canUndo = historyIdx > 0;
   const canRedo = historyIdx < historyLen - 1;
 
+  // -------------------------------------------------------------------------
+  // Avancement du point d'insertion
+  // -------------------------------------------------------------------------
+  const advanceInsertionPoint = useCallback(() => {
+    const s = songRef.current;
+    if (!s || !selectedToolRef.current) return;
+    const tpm = ticksPerMeasure(s.timeSignature);
+    const durTks = durationTicks(selectedToolRef.current.duration);
+    const { measureIndex, slot } = insertionPointRef.current;
+    let newSlot = slot + durTks;
+    let newMeasure = measureIndex;
+    if (newSlot >= tpm) { newMeasure++; newSlot = 0; }
+    const newPoint = { measureIndex: newMeasure, slot: newSlot };
+    setInsertionPoint(newPoint);
+    insertionPointRef.current = newPoint;
+  }, []);
+
+  // -------------------------------------------------------------------------
+  // Placement depuis le clavier piano
+  // -------------------------------------------------------------------------
+  const placeNoteFromPiano = useCallback((key) => {
+    const tool = selectedToolRef.current;
+    const s = songRef.current;
+    if (!tool || !s) return;
+
+    const midi = pitchToMidi(key.pitch, key.accidental);
+    const clef = midi >= 60 ? 'treble' : 'bass';
+    const { measureIndex, slot } = insertionPointRef.current;
+
+    const note = {
+      id: crypto.randomUUID(),
+      pitch: key.pitch,
+      accidental: key.accidental,
+      duration: tool.duration,
+      slot,
+      rest: false,
+    };
+
+    updateSong((cur) => {
+      // Ajouter les mesures manquantes si nécessaire
+      let measures = cur.measures;
+      if (measureIndex >= cur.measures.length) {
+        measures = [...cur.measures];
+        for (let i = cur.measures.length; i <= measureIndex; i++) {
+          measures.push({ index: i, treble: [], bass: [] });
+        }
+      }
+      const mi = Math.min(measureIndex, measures.length - 1);
+      return {
+        ...cur,
+        measures: measures.map((m) =>
+          m.index === mi ? { ...m, [clef]: [...m[clef], note] } : m,
+        ),
+      };
+    });
+
+    setSelectedNoteId(note.id);
+
+    // En mode normal, avancer le curseur d'insertion
+    if (!chordModeRef.current) {
+      advanceInsertionPoint();
+    }
+  }, [updateSong, advanceInsertionPoint]);
+
+  const placeRestFromPiano = useCallback(() => {
+    const tool = selectedToolRef.current;
+    const s = songRef.current;
+    if (!tool || !s) return;
+    const { measureIndex, slot } = insertionPointRef.current;
+    const mi = Math.min(measureIndex, s.measures.length - 1);
+    const note = {
+      id: crypto.randomUUID(),
+      pitch: null, accidental: null,
+      duration: tool.duration, slot, rest: true,
+    };
+    updateSong((cur) => ({
+      ...cur,
+      measures: cur.measures.map((m) =>
+        m.index === mi ? { ...m, treble: [...m.treble, note] } : m,
+      ),
+    }));
+    advanceInsertionPoint();
+  }, [updateSong, advanceInsertionPoint]);
+
+  // -------------------------------------------------------------------------
+  // Gestion du clavier piano (son + placement)
+  // -------------------------------------------------------------------------
+  const handlePianoKeyDown = useCallback(async (key) => {
+    const engine = engineRef.current;
+    if (engine) {
+      if (!engine.ready) {
+        setAudioStatus('loading');
+        try { await engine.init(); } catch {}
+        setAudioStatus(engine.status);
+      }
+      engine.previewAttack(soundingName(key.pitch, key.accidental));
+    }
+    placeNoteFromPiano(key);
+    setActivePianoKeys((prev) => [...prev.filter((k) => k !== key.id), key.id]);
+  }, [placeNoteFromPiano]);
+
+  const handlePianoKeyUp = useCallback((key) => {
+    if (!sustainModeRef.current) {
+      engineRef.current?.previewRelease(soundingName(key.pitch, key.accidental));
+    }
+    setActivePianoKeys((prev) => prev.filter((k) => k !== key.id));
+  }, []);
+
+  // -------------------------------------------------------------------------
+  // Mode accord
+  // -------------------------------------------------------------------------
+  const handleToggleChord = useCallback(() => {
+    setChordMode((prev) => {
+      if (prev) {
+        // Valider l'accord : avancer le point d'insertion
+        advanceInsertionPoint();
+      }
+      return !prev;
+    });
+  }, [advanceInsertionPoint]);
+
+  // -------------------------------------------------------------------------
+  // Pédale de sustain
+  // -------------------------------------------------------------------------
+  const handleToggleSustain = useCallback(() => {
+    setSustainMode((prev) => {
+      if (prev) engineRef.current?.previewReleaseAll();
+      return !prev;
+    });
+  }, []);
+
+  // -------------------------------------------------------------------------
+  // Placement via clic sur la portée (outil sélectionné)
+  // -------------------------------------------------------------------------
   const addNote = useCallback((placement, tool) => {
     const note = {
       id: crypto.randomUUID(),
@@ -181,7 +330,7 @@ export default function Editor() {
       slot: placement.slot,
       rest: tool.type === 'rest',
       pitch: tool.type === 'rest' ? null : placement.pitch,
-      accidental: tool.type === 'rest' ? null : accidental,
+      accidental: null,
     };
     updateSong((s) => ({
       ...s,
@@ -190,7 +339,7 @@ export default function Editor() {
       ),
     }));
     setSelectedNoteId(note.id);
-  }, [accidental, updateSong]);
+  }, [updateSong]);
 
   const removeNote = useCallback((noteId) => {
     if (!noteId) return;
@@ -224,9 +373,13 @@ export default function Editor() {
       timeSignature: newTs,
       measures: cur.measures.map((m) => ({ ...m, treble: clamp(m.treble), bass: clamp(m.bass) })),
     }));
+    setInsertionPoint({ measureIndex: 0, slot: 0 });
+    insertionPointRef.current = { measureIndex: 0, slot: 0 };
   }, [updateSong]);
 
+  // -------------------------------------------------------------------------
   // Sauvegarde
+  // -------------------------------------------------------------------------
   const save = useCallback(async () => {
     const s = songRef.current;
     if (!s || !isSupabaseConfigured) return;
@@ -244,7 +397,6 @@ export default function Editor() {
     }
   }, []);
 
-  // Autosave : 3 secondes après la dernière modification
   useEffect(() => {
     if (!dirty) return;
     const t = setTimeout(() => {
@@ -253,12 +405,14 @@ export default function Editor() {
     return () => clearTimeout(t);
   }, [dirty, save]);
 
+  // -------------------------------------------------------------------------
   // Lecture
+  // -------------------------------------------------------------------------
   const handlePlay = useCallback(async () => {
     const engine = engineRef.current;
     if (!engine || !songRef.current) return;
     setAudioStatus('loading');
-    try { await engine.init(); } catch (e) { /* bascule interne */ }
+    try { await engine.init(); } catch {}
     setAudioStatus(engine.status);
     const from = cursorTick ?? 0;
     playStartRef.current = from;
@@ -278,7 +432,9 @@ export default function Editor() {
     setCursorTick(0);
   }, []);
 
+  // -------------------------------------------------------------------------
   // Glisser-déposer depuis la palette
+  // -------------------------------------------------------------------------
   const handleToolPointerDown = useCallback((tool, e) => {
     e.preventDefault();
     const start = { x: e.clientX, y: e.clientY };
@@ -321,42 +477,29 @@ export default function Editor() {
     return null;
   }, [song, selectedNoteId]);
 
+  // -------------------------------------------------------------------------
   // Raccourcis clavier
+  // -------------------------------------------------------------------------
   useEffect(() => {
     function onKey(e) {
       const tag = document.activeElement?.tagName;
       if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
       const { key } = e;
 
-      // Ctrl+S : sauvegarder
       if ((e.ctrlKey || e.metaKey) && (key === 's' || key === 'S')) {
-        e.preventDefault();
-        save();
-        return;
+        e.preventDefault(); save(); return;
       }
-
-      // Ctrl+Z : annuler
       if ((e.ctrlKey || e.metaKey) && (key === 'z' || key === 'Z') && !e.shiftKey) {
-        e.preventDefault();
-        undo();
-        return;
+        e.preventDefault(); undo(); return;
       }
-
-      // Ctrl+Y / Ctrl+Shift+Z : rétablir
       if ((e.ctrlKey || e.metaKey) && ((key === 'y' || key === 'Y') || ((key === 'z' || key === 'Z') && e.shiftKey))) {
-        e.preventDefault();
-        redo();
-        return;
+        e.preventDefault(); redo(); return;
       }
-
-      // Espace : play/stop
       if (key === ' ') {
         e.preventDefault();
         isPlaying ? handleStop() : handlePlay();
         return;
       }
-
-      // 1–6 : durée de note (garde le type note/silence)
       if (KEY_DURATION[key]) {
         const dur = KEY_DURATION[key];
         setSelectedTool((prev) => {
@@ -366,8 +509,6 @@ export default function Editor() {
         });
         return;
       }
-
-      // R : basculer note ↔ silence (même durée)
       if (key === 'r' || key === 'R') {
         setSelectedTool((prev) => {
           if (!prev) return REST_TOOLS[2];
@@ -377,29 +518,26 @@ export default function Editor() {
         });
         return;
       }
-
-      // Altérations
-      if (key === '#') { setAccidental('sharp'); return; }
-      if (key === 'b') { setAccidental((prev) => prev === 'flat' ? null : 'flat'); return; }
-      if (key === 'n') { setAccidental(null); return; }
-
-      // M : ajouter une mesure
       if (key === 'm' || key === 'M') { addMeasure(); return; }
-
-      // Échap : déselectionner l'outil
-      if (key === 'Escape') { setSelectedTool(null); setSelectedNoteId(null); return; }
-
-      // Suppr / Backspace : effacer la note sélectionnée
+      if (key === 'Escape') {
+        setSelectedTool(null); setSelectedNoteId(null);
+        if (chordModeRef.current) { setChordMode(false); }
+        return;
+      }
       if ((key === 'Delete' || key === 'Backspace') && selectedNoteId) {
-        e.preventDefault();
-        removeNote(selectedNoteId);
+        e.preventDefault(); removeNote(selectedNoteId);
       }
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [selectedNoteId, removeNote, isPlaying, handlePlay, handleStop, save, addMeasure, undo, redo]);
 
-  if (loading || !song) return <div className="editor-loading"><span className="editor-loading__spinner" />Chargement de la partition…</div>;
+  if (loading || !song) return (
+    <div className="editor-loading">
+      <span className="editor-loading__spinner" />
+      Chargement de la partition…
+    </div>
+  );
 
   return (
     <div className="editor">
@@ -454,11 +592,15 @@ export default function Editor() {
             </>
           ) : hoverPitch && selectedTool ? (
             <span className="editor__hint-note">⟶ {hoverPitch}</span>
+          ) : chordMode ? (
+            <span className="editor__hint-chord">
+              ⊕ Mode accord actif — appuyez sur les touches du piano pour empiler des notes · <kbd>Accord</kbd> pour valider
+            </span>
           ) : selectedTool ? (
             <span>{selectedTool.label} — cliquez ou glissez sur la portée · <kbd>R</kbd> silence · <kbd>Échap</kbd> désélectionner</span>
           ) : (
             <span>
-              Palette ci-dessous · <kbd>1</kbd>–<kbd>6</kbd> durées · <kbd>R</kbd> silence · <kbd>#</kbd> <kbd>b</kbd> <kbd>n</kbd> altérations · <kbd>Espace</kbd> lecture · <kbd>Ctrl+Z</kbd> annuler
+              Jouez sur le clavier · <kbd>1</kbd>–<kbd>6</kbd> durées · <kbd>R</kbd> silence · <kbd>Espace</kbd> lecture · <kbd>Ctrl+Z</kbd> annuler
             </span>
           )}
         </div>
@@ -467,11 +609,13 @@ export default function Editor() {
           ref={staffRef}
           song={song}
           selectedTool={selectedTool}
-          accidental={accidental}
+          accidental={null}
           selectedNoteId={selectedNoteId}
           cursorTick={cursorTick}
           isPlaying={isPlaying}
-          onSelectNote={(id) => setSelectedNoteId(id)}
+          insertionPoint={insertionPoint}
+          chordMode={chordMode}
+          onSelectNote={(noteId) => setSelectedNoteId(noteId)}
           onPlaceNote={(placement) => addNote(placement, selectedTool)}
           onSetCursor={(tick) => { setSelectedNoteId(null); setCursorTick(tick); }}
           onAddMeasure={addMeasure}
@@ -482,8 +626,14 @@ export default function Editor() {
       <NotesPalette
         selectedTool={selectedTool}
         onToolPointerDown={handleToolPointerDown}
-        accidental={accidental}
-        onChangeAccidental={setAccidental}
+        chordMode={chordMode}
+        onToggleChord={handleToggleChord}
+        sustainMode={sustainMode}
+        onToggleSustain={handleToggleSustain}
+        onPlaceRest={placeRestFromPiano}
+        activeKeys={activePianoKeys}
+        onPianoKeyDown={handlePianoKeyDown}
+        onPianoKeyUp={handlePianoKeyUp}
       />
 
       {draggingTool && (

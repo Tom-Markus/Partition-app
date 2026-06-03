@@ -166,6 +166,8 @@ const StaffCanvas = forwardRef(function StaffCanvas(props, ref) {
     onSetCursor,
     onAddMeasure,
     onHoverPitch,
+    insertionPoint,
+    chordMode,
   } = props;
 
   const svgRef = useRef(null);
@@ -418,6 +420,27 @@ const StaffCanvas = forwardRef(function StaffCanvas(props, ref) {
             strokeWidth={isPlaying ? 2 : 1.4}
           />
         )}
+
+        {/* point d'insertion piano (marqueur bleu) */}
+        {insertionPoint != null && (() => {
+          const ip = insertionPoint;
+          if (ip.measureIndex > measureCount - 1) return null;
+          const ix = slotX(ip.measureIndex, ip.slot, song.timeSignature);
+          const color = chordMode ? '#c47e1a' : '#4a7fc1';
+          return (
+            <g pointerEvents="none">
+              <line
+                x1={ix} y1={trebleTop - 8} x2={ix} y2={bassBottom + 8}
+                stroke={color} strokeWidth={1.6}
+                strokeDasharray="4 3" opacity={0.75}
+              />
+              <polygon
+                points={`${ix},${trebleTop - 16} ${ix - 5},${trebleTop - 8} ${ix + 5},${trebleTop - 8}`}
+                fill={color} opacity={0.9}
+              />
+            </g>
+          );
+        })()}
 
         {/* bouton + ajouter mesure */}
         <g onPointerDown={(e) => { e.stopPropagation(); onAddMeasure(); }} style={{ cursor: 'pointer' }}>
