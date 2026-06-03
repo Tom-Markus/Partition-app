@@ -34,14 +34,14 @@ function normalizeNote(n) {
     id: n.id || crypto.randomUUID(),
     pitch: n.pitch ?? null,
     duration: n.duration || '4n',
-    slot: n.slot || 0,
+    slot: n.slot ?? 0,
     accidental: n.accidental ?? null,
     rest: !!n.rest,
   };
 }
 
-// Map touche → durée
 const KEY_DURATION = { '1': '1n', '2': '2n', '3': '4n', '4': '8n', '5': '16n', '6': '32n' };
+const HISTORY_LIMIT = 60;
 
 export default function Editor() {
   const { id } = useParams();
@@ -50,6 +50,7 @@ export default function Editor() {
   const [song, setSong] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
+  const [saveError, setSaveError] = useState(null);
 
   const [selectedTool, setSelectedTool] = useState(null);
   const [accidental, setAccidental] = useState(null);
@@ -63,6 +64,11 @@ export default function Editor() {
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [showExport, setShowExport] = useState(false);
+
+  // Undo/redo
+  const [historyIdx, setHistoryIdx] = useState(0);
+  const [historyLen, setHistoryLen] = useState(1);
+  const historyRef = useRef({ stack: [], index: 0 });
 
   const [draggingTool, setDraggingTool] = useState(null);
   const [dragPos, setDragPos] = useState({ x: 0, y: 0 });
@@ -85,11 +91,16 @@ export default function Editor() {
     let cancelled = false;
     setLoading(true);
     setLoadError(null);
+    setSaveError(null);
 
     async function load() {
       if (!isSupabaseConfigured) {
         setLoadError('config');
-        setSong(emptySong(id));
+        const s = emptySong(id);
+        setSong(s);
+        historyRef.current = { stack: [s], index: 0 };
+        setHistoryIdx(0);
+        setHistoryLen(1);
         setLoading(false);
         return;
       }
@@ -97,11 +108,19 @@ export default function Editor() {
         const { data, error } = await supabase.from(SONGS_TABLE).select('*').eq('id', id).maybeSingle();
         if (cancelled) return;
         if (error) throw error;
-        setSong(data ? normalize(id, rowToSong(data)) : emptySong(id));
+        const s = data ? normalize(id, rowToSong(data)) : emptySong(id);
+        setSong(s);
+        historyRef.current = { stack: [s], index: 0 };
+        setHistoryIdx(0);
+        setHistoryLen(1);
       } catch (e) {
         if (cancelled) return;
         setLoadError(e.message || String(e));
-        setSong(emptySong(id));
+        const s = emptySong(id);
+        setSong(s);
+        historyRef.current = { stack: [s], index: 0 };
+        setHistoryIdx(0);
+        setHistoryLen(1);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -113,9 +132,47 @@ export default function Editor() {
   const markDirty = useCallback(() => { dirtyRef.current = true; setDirty(true); }, []);
 
   const updateSong = useCallback((updater) => {
-    setSong((prev) => (prev ? updater(prev) : prev));
+    const prev = songRef.current;
+    if (!prev) return;
+    const next = updater(prev);
+    // Push to undo history (drops any redo future)
+    const { stack, index } = historyRef.current;
+    const newStack = [...stack.slice(0, index + 1), next];
+    const trimmed = newStack.length > HISTORY_LIMIT ? newStack.slice(-HISTORY_LIMIT) : newStack;
+    const newIndex = trimmed.length - 1;
+    historyRef.current = { stack: trimmed, index: newIndex };
+    setHistoryIdx(newIndex);
+    setHistoryLen(trimmed.length);
+    setSong(next);
     markDirty();
   }, [markDirty]);
+
+  const undo = useCallback(() => {
+    const { stack, index } = historyRef.current;
+    if (index <= 0) return;
+    const newIndex = index - 1;
+    historyRef.current = { ...historyRef.current, index: newIndex };
+    const s = stack[newIndex];
+    setSong(s);
+    songRef.current = s;
+    setHistoryIdx(newIndex);
+    markDirty();
+  }, [markDirty]);
+
+  const redo = useCallback(() => {
+    const { stack, index } = historyRef.current;
+    if (index >= stack.length - 1) return;
+    const newIndex = index + 1;
+    historyRef.current = { ...historyRef.current, index: newIndex };
+    const s = stack[newIndex];
+    setSong(s);
+    songRef.current = s;
+    setHistoryIdx(newIndex);
+    markDirty();
+  }, [markDirty]);
+
+  const canUndo = historyIdx > 0;
+  const canRedo = historyIdx < historyLen - 1;
 
   const addNote = useCallback((placement, tool) => {
     const note = {
@@ -174,13 +231,14 @@ export default function Editor() {
     const s = songRef.current;
     if (!s || !isSupabaseConfigured) return;
     setSaving(true);
+    setSaveError(null);
     try {
       const { error } = await supabase.from(SONGS_TABLE).upsert(songToRow(s));
       if (error) throw error;
       dirtyRef.current = false;
       setDirty(false);
     } catch (e) {
-      setLoadError(e.message || String(e));
+      setSaveError(e.message || String(e));
     } finally {
       setSaving(false);
     }
@@ -277,6 +335,20 @@ export default function Editor() {
         return;
       }
 
+      // Ctrl+Z : annuler
+      if ((e.ctrlKey || e.metaKey) && (key === 'z' || key === 'Z') && !e.shiftKey) {
+        e.preventDefault();
+        undo();
+        return;
+      }
+
+      // Ctrl+Y / Ctrl+Shift+Z : rétablir
+      if ((e.ctrlKey || e.metaKey) && ((key === 'y' || key === 'Y') || ((key === 'z' || key === 'Z') && e.shiftKey))) {
+        e.preventDefault();
+        redo();
+        return;
+      }
+
       // Espace : play/stop
       if (key === ' ') {
         e.preventDefault();
@@ -298,7 +370,7 @@ export default function Editor() {
       // R : basculer note ↔ silence (même durée)
       if (key === 'r' || key === 'R') {
         setSelectedTool((prev) => {
-          if (!prev) return REST_TOOLS[2]; // soupir par défaut
+          if (!prev) return REST_TOOLS[2];
           const newType = prev.type === 'note' ? 'rest' : 'note';
           const tools = newType === 'rest' ? REST_TOOLS : DURATION_TOOLS;
           return tools.find((t) => t.duration === prev.duration) || prev;
@@ -308,7 +380,7 @@ export default function Editor() {
 
       // Altérations
       if (key === '#') { setAccidental('sharp'); return; }
-      if (key === 'b') { setAccidental('flat'); return; }
+      if (key === 'b') { setAccidental((prev) => prev === 'flat' ? null : 'flat'); return; }
       if (key === 'n') { setAccidental(null); return; }
 
       // M : ajouter une mesure
@@ -325,9 +397,9 @@ export default function Editor() {
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [selectedNoteId, removeNote, isPlaying, handlePlay, handleStop, save, addMeasure]);
+  }, [selectedNoteId, removeNote, isPlaying, handlePlay, handleStop, save, addMeasure, undo, redo]);
 
-  if (loading || !song) return <div className="editor-loading">Chargement de la partition…</div>;
+  if (loading || !song) return <div className="editor-loading"><span className="editor-loading__spinner" />Chargement de la partition…</div>;
 
   return (
     <div className="editor">
@@ -338,7 +410,10 @@ export default function Editor() {
         isPlaying={isPlaying}
         saving={saving}
         dirty={dirty}
+        saveError={saveError}
         audioStatus={audioStatus}
+        canUndo={canUndo}
+        canRedo={canRedo}
         onChangeName={(v) => updateSong((s) => ({ ...s, name: v }))}
         onChangeBpm={(v) => updateSong((s) => ({ ...s, bpm: v }))}
         onChangeTimeSignature={changeTimeSignature}
@@ -347,6 +422,8 @@ export default function Editor() {
         onExport={() => setShowExport(true)}
         onSave={save}
         onBack={() => navigate('/')}
+        onUndo={undo}
+        onRedo={redo}
       />
 
       {loadError === 'config' && (
@@ -355,7 +432,10 @@ export default function Editor() {
         </div>
       )}
       {loadError && loadError !== 'config' && (
-        <div className="banner banner--error">Erreur Supabase : {loadError}</div>
+        <div className="banner banner--error">Erreur de chargement : {loadError}</div>
+      )}
+      {saveError && (
+        <div className="banner banner--error">Erreur de sauvegarde : {saveError}</div>
       )}
 
       <main className="editor__stage">
@@ -375,9 +455,11 @@ export default function Editor() {
           ) : hoverPitch && selectedTool ? (
             <span className="editor__hint-note">⟶ {hoverPitch}</span>
           ) : selectedTool ? (
-            <span>{selectedTool.label} — cliquez ou glissez sur la portée pour placer · R pour basculer silence</span>
+            <span>{selectedTool.label} — cliquez ou glissez sur la portée · <kbd>R</kbd> silence · <kbd>Échap</kbd> désélectionner</span>
           ) : (
-            <span>Palette ci-dessous · Raccourcis : <kbd>1</kbd>–<kbd>6</kbd> durées · <kbd>R</kbd> silence · <kbd>#</kbd> <kbd>b</kbd> <kbd>n</kbd> altérations · <kbd>Espace</kbd> lecture</span>
+            <span>
+              Palette ci-dessous · <kbd>1</kbd>–<kbd>6</kbd> durées · <kbd>R</kbd> silence · <kbd>#</kbd> <kbd>b</kbd> <kbd>n</kbd> altérations · <kbd>Espace</kbd> lecture · <kbd>Ctrl+Z</kbd> annuler
+            </span>
           )}
         </div>
 

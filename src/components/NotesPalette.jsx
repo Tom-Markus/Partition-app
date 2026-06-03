@@ -1,27 +1,20 @@
-const FLAG_COUNT = { '8n': 1, '16n': 2, '32n': 3 };
-const REST_GLYPH = {
-  '1n': '\u{1D13B}',
-  '2n': '\u{1D13C}',
-  '4n': '\u{1D13D}',
-  '8n': '\u{1D13E}',
-  '16n': '\u{1D13F}',
-};
+import { FLAG_COUNT, REST_GLYPH } from '../lib/music';
 
 export const DURATION_TOOLS = [
-  { type: 'note', duration: '1n', label: 'Ronde',         shortcut: '1' },
-  { type: 'note', duration: '2n', label: 'Blanche',       shortcut: '2' },
-  { type: 'note', duration: '4n', label: 'Noire',         shortcut: '3' },
-  { type: 'note', duration: '8n', label: 'Croche',        shortcut: '4' },
-  { type: 'note', duration: '16n', label: 'Double',       shortcut: '5' },
-  { type: 'note', duration: '32n', label: 'Triple',       shortcut: '6' },
+  { type: 'note', duration: '1n',  label: 'Ronde',         shortcut: '1' },
+  { type: 'note', duration: '2n',  label: 'Blanche',       shortcut: '2' },
+  { type: 'note', duration: '4n',  label: 'Noire',         shortcut: '3' },
+  { type: 'note', duration: '8n',  label: 'Croche',        shortcut: '4' },
+  { type: 'note', duration: '16n', label: 'D. croche',     shortcut: '5' },
+  { type: 'note', duration: '32n', label: 'T. croche',     shortcut: '6' },
 ];
 
 export const REST_TOOLS = [
-  { type: 'rest', duration: '1n', label: 'Pause',         shortcut: 'R+1' },
-  { type: 'rest', duration: '2n', label: 'Demi-pause',    shortcut: 'R+2' },
-  { type: 'rest', duration: '4n', label: 'Soupir',        shortcut: 'R+3' },
-  { type: 'rest', duration: '8n', label: 'Demi-soupir',   shortcut: 'R+4' },
-  { type: 'rest', duration: '16n', label: '¼ soupir',     shortcut: 'R+5' },
+  { type: 'rest', duration: '1n',  label: 'Pause',         shortcut: '1' },
+  { type: 'rest', duration: '2n',  label: 'Demi-pause',    shortcut: '2' },
+  { type: 'rest', duration: '4n',  label: 'Soupir',        shortcut: '3' },
+  { type: 'rest', duration: '8n',  label: 'Demi-soupir',   shortcut: '4' },
+  { type: 'rest', duration: '16n', label: '¼ soupir',      shortcut: '5' },
 ];
 
 export function toolKey(tool) {
@@ -102,7 +95,7 @@ export default function NotesPalette({
       </div>
 
       <div className="palette__group">
-        <span className="palette__title">Silences <span className="palette__hint">R</span></span>
+        <span className="palette__title">Silences <span className="palette__hint" title="Touche R pour basculer">R</span></span>
         <div className="palette__row">
           {REST_TOOLS.map((tool) => (
             <ToolBox

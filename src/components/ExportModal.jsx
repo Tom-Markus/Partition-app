@@ -2,6 +2,10 @@ import { useState } from 'react';
 import MidiWriter from 'midi-writer-js';
 import { jsPDF } from 'jspdf';
 import {
+  FLAG_COUNT,
+  REST_GLYPH,
+  TREBLE_CLEF,
+  BASS_CLEF,
   DURATIONS,
   ticksPerMeasure,
   pitchToMidi,
@@ -10,26 +14,6 @@ import {
   BASS_TOP_DIATONIC,
   parseTimeSignature,
 } from '../lib/music';
-
-// ===========================================================================
-// ExportModal — export MIDI (midi-writer-js) et PDF (rendu Canvas + jsPDF).
-//
-// Note : la spécification mentionne jspdf + html2canvas. Nous dessinons la
-// partition directement sur un <canvas> (« Rend la partition complète sur un
-// canvas »), ce qui est plus fiable et plus net que la capture DOM via
-// html2canvas, puis nous l'insérons dans le PDF avec jsPDF.
-// ===========================================================================
-
-const FLAG_COUNT = { '8n': 1, '16n': 2, '32n': 3 };
-const REST_GLYPH = {
-  '1n': '\u{1D13B}',
-  '2n': '\u{1D13C}',
-  '4n': '\u{1D13D}',
-  '8n': '\u{1D13E}',
-  '16n': '\u{1D13F}',
-};
-const TREBLE_CLEF = '\u{1D11E}';
-const BASS_CLEF = '\u{1D122}';
 
 function safeName(name) {
   return (name || 'partiture').trim().replace(/[^\w\-]+/g, '_').replace(/^_+|_+$/g, '') || 'partiture';

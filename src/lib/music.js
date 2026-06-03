@@ -7,6 +7,19 @@
 // afin d'éviter toute duplication et de garantir un rendu cohérent partout.
 // ---------------------------------------------------------------------------
 
+export const TREBLE_CLEF = '\u{1D11E}';
+export const BASS_CLEF = '\u{1D122}';
+
+export const REST_GLYPH = {
+  '1n': '\u{1D13B}',
+  '2n': '\u{1D13C}',
+  '4n': '\u{1D13D}',
+  '8n': '\u{1D13E}',
+  '16n': '\u{1D13F}',
+};
+
+export const FLAG_COUNT = { '8n': 1, '16n': 2, '32n': 3 };
+
 export const LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
 const LETTER_INDEX = { C: 0, D: 1, E: 2, F: 3, G: 4, A: 5, B: 6 };
 const LETTER_SEMITONE = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };

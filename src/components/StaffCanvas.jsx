@@ -1,5 +1,9 @@
 import { forwardRef, useImperativeHandle, useRef, useState } from 'react';
 import {
+  FLAG_COUNT,
+  REST_GLYPH,
+  TREBLE_CLEF,
+  BASS_CLEF,
   LAYOUT,
   durationTicks,
   ticksPerMeasure,
@@ -16,19 +20,6 @@ import {
   parseTimeSignature,
   pitchLabelFr,
 } from '../lib/music';
-
-const TREBLE_CLEF = '\u{1D11E}';
-const BASS_CLEF = '\u{1D122}';
-
-const REST_GLYPH = {
-  '1n': '\u{1D13B}',
-  '2n': '\u{1D13C}',
-  '4n': '\u{1D13D}',
-  '8n': '\u{1D13E}',
-  '16n': '\u{1D13F}',
-};
-
-const FLAG_COUNT = { '8n': 1, '16n': 2, '32n': 3 };
 const INK = '#1c1208';
 const PAPER = '#FFFDF7';
 const ACCENT = '#8B5230';

@@ -1,10 +1,5 @@
 import { TIME_SIGNATURES } from '../lib/music';
 
-// ===========================================================================
-// Toolbar — barre du haut de l'éditeur.
-// Nom éditable, tempo (slider + champ), signature rythmique, transport
-// (Play/Stop), export, sauvegarde et retour au tableau de bord.
-// ===========================================================================
 export default function Toolbar({
   name,
   bpm,
@@ -12,7 +7,10 @@ export default function Toolbar({
   isPlaying,
   saving,
   dirty,
+  saveError,
   audioStatus,
+  canUndo,
+  canRedo,
   onChangeName,
   onChangeBpm,
   onChangeTimeSignature,
@@ -21,6 +19,8 @@ export default function Toolbar({
   onExport,
   onSave,
   onBack,
+  onUndo,
+  onRedo,
 }) {
   function clampBpm(value) {
     const n = Math.round(Number(value) || 0);
@@ -30,7 +30,7 @@ export default function Toolbar({
   return (
     <header className="toolbar">
       <div className="toolbar__group">
-        <button type="button" className="btn btn--ghost" onClick={onBack} title="Retour">
+        <button type="button" className="btn btn--ghost btn--small" onClick={onBack} title="Retour au tableau de bord">
           ‹ Tableau de bord
         </button>
         <input
@@ -72,35 +72,65 @@ export default function Toolbar({
             className="toolbar__select"
           >
             {TIME_SIGNATURES.map((ts) => (
-              <option key={ts} value={ts}>
-                {ts}
-              </option>
+              <option key={ts} value={ts}>{ts}</option>
             ))}
           </select>
         </label>
       </div>
 
       <div className="toolbar__group">
-        {audioStatus === 'loading' && <span className="toolbar__status">Chargement du piano…</span>}
+        <div className="toolbar__undo-redo">
+          <button
+            type="button"
+            className="btn btn--icon"
+            onClick={onUndo}
+            disabled={!canUndo}
+            title="Annuler (Ctrl+Z)"
+            aria-label="Annuler"
+          >
+            ↩
+          </button>
+          <button
+            type="button"
+            className="btn btn--icon"
+            onClick={onRedo}
+            disabled={!canRedo}
+            title="Rétablir (Ctrl+Y)"
+            aria-label="Rétablir"
+          >
+            ↪
+          </button>
+        </div>
+
+        {audioStatus === 'loading' && <span className="toolbar__status">Chargement audio…</span>}
         {audioStatus === 'fallback' && (
-          <span className="toolbar__status" title="Samples Salamander indisponibles">
-            Synthé (repli)
+          <span className="toolbar__status" title="Samples piano indisponibles — synthé de repli actif">
+            ♪ Synthé
           </span>
         )}
+
         {isPlaying ? (
-          <button type="button" className="btn" onClick={onStop}>
+          <button type="button" className="btn btn--play btn--stop" onClick={onStop} title="Stop (Espace)">
             ◼ Stop
           </button>
         ) : (
-          <button type="button" className="btn" onClick={onPlay}>
+          <button type="button" className="btn btn--play" onClick={onPlay} title="Lecture (Espace)">
             ▶ Play
           </button>
         )}
-        <button type="button" className="btn btn--ghost" onClick={onExport}>
+
+        <button type="button" className="btn btn--ghost" onClick={onExport} title="Exporter MIDI / PDF">
           Exporter
         </button>
-        <button type="button" className="btn btn--accent" onClick={onSave} disabled={saving}>
-          {saving ? 'Sauvegarde…' : dirty ? 'Sauvegarder •' : 'Sauvegarder'}
+
+        <button
+          type="button"
+          className={`btn btn--save${dirty ? ' btn--save--dirty' : ''}${saveError ? ' btn--save--error' : ''}`}
+          onClick={onSave}
+          disabled={saving}
+          title={saveError ? `Erreur : ${saveError}` : dirty ? 'Modifications non sauvegardées (Ctrl+S)' : 'Sauvegardé (Ctrl+S)'}
+        >
+          {saving ? 'Sauvegarde…' : saveError ? '⚠ Erreur' : dirty ? '● Sauvegarder' : '✓ Sauvegardé'}
         </button>
       </div>
     </header>
